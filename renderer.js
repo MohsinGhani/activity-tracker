@@ -2667,6 +2667,7 @@ function getPkDateString(date = new Date()) {
 function startTrackerSettingsWatch(userId) {
   stopTrackerSettingsWatch();
   stopSettingsWatch = watchTrackerSettings(userId, applyTrackerSettings);
+  void loadManualEntries();
   ensureRemovedTimeWatch();
 }
 
@@ -2733,8 +2734,10 @@ function applyTrackerSettings(next) {
   renderManualTime();
 }
 
+// Today's entries count in the totals even when an admin has turned manual
+// time off (it was added before); the setting only decides adding new ones.
 async function loadManualEntries() {
-  if (!currentUser || !trackerSettings.manualTimeAllowed) return;
+  if (!currentUser) return;
   manualDate = getPkDateString();
   try {
     manualEntries = await getManualTimeForDay(currentUser.uid, manualDate);
@@ -2752,15 +2755,13 @@ function renderManualTime() {
   if (manualAddBtn) manualAddBtn.hidden = !show;
   const off = document.getElementById("manual-off");
   if (off) off.hidden = show || !currentUser;
-  if (manualTimeValue) manualTimeValue.textContent = hm(todayManualMin());
-  if (!show || !manualList) return;
-
   // A new day: yesterday's entries no longer belong here.
   if (manualDate && manualDate !== getPkDateString()) {
     manualEntries = [];
     void loadManualEntries();
-    return;
   }
+  if (manualTimeValue) manualTimeValue.textContent = hm(todayManualMin());
+  if (!show || !manualList) return;
 
   // The sheet's "Added today" list.
   document.getElementById("manual-entries").hidden = manualEntries.length === 0;
