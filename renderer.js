@@ -2425,6 +2425,7 @@ let weekLoadedAtMs = 0;
 // Today changed here (End, manual time, a screenshot deleted): the portal's
 // numbers are stale until the week is loaded again, which this asks for.
 let localChangeAtMs = 0;
+let weekTriedAtMs = 0;
 function localChange() {
   localChangeAtMs = Date.now();
   void loadTrackerWeek();
@@ -2438,6 +2439,7 @@ function todayManualMin() {
 async function loadTrackerWeek() {
   if (!currentUser || !window.tracker.getTrackerWeek) return;
   const askedAt = Date.now();
+  weekTriedAtMs = askedAt;
   try {
     const token = await currentUser.getIdToken();
     const res = await window.tracker.getTrackerWeek(token);
@@ -2459,15 +2461,18 @@ async function restoreTrackerWeek(uid) {
     if (saved?.uid === uid && saved.week?.mon) trackerWeek = saved.week;
   } catch (_) {}
 }
-// Every 10 minutes, and when the date changes.
+// Every 10 minutes, and when the date changes (checked every 15 seconds,
+// which also keeps "Break · Xm so far" current).
 function startWeekRefresh() {
   clearInterval(weekTimer);
   weekTimer = setInterval(() => {
     renderHeaderDate();
     if (isSessionPaused) renderSession(); // "Break · 6m so far"
     const today = getPkDateString();
-    if (Date.now() - weekLoadedAtMs > 10 * 60 * 1000 || (trackerWeek && trackerWeek.today !== today)) void loadTrackerWeek();
-  }, 60 * 1000);
+    const due = Date.now() - weekLoadedAtMs > 10 * 60 * 1000 || (trackerWeek && trackerWeek.today !== today);
+    // A failed load (offline) is tried again once a minute, not every tick.
+    if (due && Date.now() - weekTriedAtMs > 60 * 1000) void loadTrackerWeek();
+  }, 15 * 1000); // often enough for "Break · Xm so far"
 }
 function stopWeekRefresh() {
   clearInterval(weekTimer);
