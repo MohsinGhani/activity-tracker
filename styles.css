@@ -38,7 +38,7 @@ p {
   margin: 0;
 }
 
-/* The app: a 400px column in the middle of the window. */
+/* The app: 400px wide, the window's width (the design's). */
 .tt {
   position: relative;
   width: 400px;

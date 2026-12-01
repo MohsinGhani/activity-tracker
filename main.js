@@ -506,8 +506,11 @@ if (!isDev) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 600,
-    height: 600,
+    // The design's width (Tracker.dc.html: 400px). Content size, so window
+    // borders (Windows) don't take from it; the height is what it was.
+    useContentSize: true,
+    width: 400,
+    height: 572,
     resizable: false,
     backgroundColor: "#0b0b0c", // the design's background, no white flash
     webPreferences: {

@@ -115,8 +115,8 @@ const hms = (s) => s.split(":").reduce((a, x) => a * 60 + +x, 0);
 
 async function openMine(browser, name) {
   const sc = { ...BASE, ...STATES[name] };
-  // WINDOW=1: the real window (600 × 600 less a Mac title bar) instead.
-  const ctx = await browser.newContext({ viewport: { width: 600, height: process.env.WINDOW ? 572 : 720 }, timezoneId: "Asia/Karachi" });
+  // WINDOW=1: the real window's content (400 × 572) instead.
+  const ctx = await browser.newContext({ viewport: { width: 400, height: process.env.WINDOW ? 572 : 720 }, timezoneId: "Asia/Karachi" });
   const page = await ctx.newPage();
   const startMs = sc.start ? at(sc.date, sc.start) : at(sc.date, sc.now || "09:00");
   await page.clock.install({ time: sc.loginAt ? at(sc.date, sc.loginAt) : startMs });
@@ -257,7 +257,7 @@ for (const name of names) {
     continue;
   }
   const design = await openDesign(browser, name);
-  await mine.page.screenshot({ path: path.join(OUT, `${name}-mine.png`), clip: { x: 100, y: 0, width: 400, height: 720 } });
+  await mine.page.screenshot({ path: path.join(OUT, `${name}-mine.png`), clip: { x: 0, y: 0, width: 400, height: 720 } });
   await design.screenshot({ path: path.join(OUT, `${name}-design.png`) });
   // "Updated 4m ago" depends on when the list loaded: the design's sample.
   await mine.page.evaluate(() => {
