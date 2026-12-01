@@ -88,8 +88,12 @@ const TONE = {
 //   days: Mon–Fri as above (today's min already includes the live time)
 //   state: "running" | "paused" | "notStarted" | "ended"
 //   nowMin: minutes after midnight now (for "around 6:40 PM")
-export function targets(days, { state, nowMin }) {
-  const today = days.find((d) => d.today) || { min: 0, tgt: 0, label: "" };
+//   weekendMin: minutes tracked today when today is Saturday or Sunday (the
+//     strip and the week stay Monday to Friday, like Weekly Hours)
+//   noGoal: not required to track (admins, no weekly hours): hours only
+export function targets(days, { state, nowMin, weekendMin = null, noGoal = false }) {
+  const weekend = weekendMin !== null;
+  const today = weekend ? { min: weekendMin, tgt: 0, label: "" } : days.find((d) => d.today) || { min: 0, tgt: 0, label: "" };
   const weekWorked = days.reduce((s, d) => s + d.min, 0);
   const weekTarget = days.reduce((s, d) => s + d.tgt, 0);
   // Where you'd be if every earlier day hit its goal.
@@ -100,14 +104,15 @@ export function targets(days, { state, nowMin }) {
 
   const behind = !isLastDay && byNow > 0 && weekWorked - today.min < byNow - 60 && weekWorked < weekTarget;
   const behindBy = byNow - (weekWorked - today.min);
-  const todayRing = ring("Today", today.min, today.tgt, { offText: "Day off" });
-  const weekRing = ring("This week", weekWorked, weekTarget, { tick: byNow + (state === "ended" ? today.tgt : 0), behind });
+  const todayRing = ring("Today", today.min, today.tgt, { offText: noGoal ? "No goal" : weekend ? "Weekend" : "Day off" });
+  const weekRing = ring("This week", weekWorked, weekTarget, { tick: byNow + (state === "ended" ? today.tgt : 0), behind, offText: "No goal" });
 
   // One sentence for this moment.
   const todayLeft = Math.max(0, today.tgt - today.min);
   const weekLeft = Math.max(0, weekTarget - weekWorked);
   let c;
-  if (state === "paused") c = ["clock", "calm", `Breaks are fine. ${todayLeft ? `${hm(todayLeft)} left for today when you're back.` : "Today's goal is already done."}`];
+  if (weekend) c = ["cup", "calm", `Weekend. Time you track today is saved${weekendMin ? ` (${hm(weekendMin)} so far)` : ""}; your week goal counts Monday to Friday.`];
+  else if (state === "paused") c = ["clock", "calm", `Breaks are fine. ${todayLeft ? `${hm(todayLeft)} left for today when you're back.` : "Today's goal is already done."}`];
   else if (weekWorked >= weekTarget && weekTarget) c = ["spark", "push", `Week complete, ${hm(weekWorked - weekTarget)} over your ${hm(weekTarget)}. Anything more is a bonus: log it, then enjoy the weekend.`];
   else if (isLastDay && today.min >= today.tgt && weekLeft > 0) c = ["flag", "push", `Today's goal is done. Just ${hm(weekLeft)} more and you close the week at ${hm(weekTarget)}. You're at ${Math.floor((weekWorked / weekTarget) * 100)}%.`];
   else if (today.tgt && today.min >= today.tgt) c = ["spark", "good", `Today's goal is met, ${hm(today.min - today.tgt)} extra so far. Extra today means a lighter ${isLastDay ? "weekend" : "Friday"}.`];
@@ -122,7 +127,7 @@ export function targets(days, { state, nowMin }) {
     const color = d.today ? "#00a56a" : p >= 1 ? "#00a56a" : p >= 0.9 ? "#22c55e" : d.min ? "#f59e0b" : "#3f3f46";
     return {
       label: d.label,
-      value: d.off ? "Off" : d.future ? hm(d.tgt) : d.min ? hmShort(d.min) : "—",
+      value: d.off ? "Off" : d.future ? (noGoal ? "—" : hm(d.tgt)) : d.min ? hmShort(d.min) : "—",
       fill: `${d.off || d.future ? 0 : Math.min(1, p) * 100}%`,
       extra: `${p > 1 ? Math.min(0.3, p - 1) * 100 : 0}%`,
       color,
@@ -135,7 +140,11 @@ export function targets(days, { state, nowMin }) {
     };
   });
 
-  const endLine = today.tgt
+  const endLine = noGoal
+    ? ""
+    : weekend
+      ? "Weekend"
+      : today.tgt
     ? today.min >= today.tgt
       ? today.min - today.tgt
         ? `+${hm(today.min - today.tgt)} over your ${hm(today.tgt)} goal`
@@ -146,7 +155,7 @@ export function targets(days, { state, nowMin }) {
   return {
     rings: [todayRing, weekRing],
     todayRing,
-    coach: { icon: COACH_ICON[c[0]], text: c[2], color: tone[0], bg: tone[1], border: tone[2] },
+    coach: noGoal ? null : { icon: COACH_ICON[c[0]], text: c[2], color: tone[0], bg: tone[1], border: tone[2] },
     week,
     endLine,
   };

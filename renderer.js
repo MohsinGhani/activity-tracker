@@ -865,7 +865,6 @@ window.tracker.onPowerEvent(async (eventName) => {
     if (!isIdle && !isSessionPaused) {
       const idleSeconds = Number(await window.tracker.getIdleTime());
       enterIdleMode(Number.isFinite(idleSeconds) ? idleSeconds * 1000 : 0);
-      showToast("Session idle detected — time will be excluded from duration.");
     }
     return;
   }
@@ -1819,8 +1818,7 @@ function startIdlePoll() {
       // Check if user is idle (past the admin-set idle threshold)
       if (idleMs >= getIdleThresholdMs() && !isIdle && !isSessionPaused) {
         console.log("User is idle, tracking idle time without pausing session");
-        enterIdleMode(idleMs);
-        showToast("Session idle detected — time excluded from duration.");
+        enterIdleMode(idleMs); // counted for the portal; not shown here (admins only)
       } else if (
         isIdle &&
         // Back only once there has been input since idle began. A plain
@@ -2365,10 +2363,10 @@ function renderSession() {
     return;
   }
   const [text, color, dot] =
+    // Idle time is counted for the portal, not shown here (it matters to
+    // admins only).
     state === "running"
-      ? isIdle
-        ? ["Idle", "#fbbf24", "tt-pulse"]
-        : ["Tracking", "#34d399", "tt-pulse"]
+      ? ["Tracking", "#34d399", "tt-pulse"]
       : state === "paused"
         ? ["On a break", "#fbbf24", ""]
         : ["Not started", "#a1a1aa", ""];
@@ -2495,7 +2493,7 @@ function renderTargets() {
   const section = $("targets");
   if (!section) return;
   const liveMin = todayActiveMin + todayManualMin();
-  const days = trackerWeek?.required ? daysFromWeek(trackerWeek, liveMin) : null;
+  const days = trackerWeek ? daysFromWeek(trackerWeek, liveMin) : null;
   // Day wrapped: today's total even without the week.
   $("summary-today").textContent = hm(liveMin);
   if (!days) {
@@ -2504,7 +2502,9 @@ function renderTargets() {
     return;
   }
   const state = sessionState();
-  const t = targets(days, { state, nowMin: minOfDay(Date.now()) });
+  // Saturday or Sunday: the week has no "today"; the Today ring shows it.
+  const weekendMin = days.some((d) => d.today) || ![0, 6].includes(new Date().getDay()) ? null : liveMin;
+  const t = targets(days, { state, nowMin: minOfDay(Date.now()), weekendMin, noGoal: !trackerWeek.required });
   section.hidden = false;
   $("summary-line").textContent = t.endLine;
   $("summary-line").style.color = t.todayRing.subColor;
@@ -2515,7 +2515,8 @@ function renderTargets() {
     $("week-strip").innerHTML = t.week.map(dayHtml).join("");
   }
   const coach = $("coach");
-  coach.hidden = !$("banner").hidden;
+  coach.hidden = !$("banner").hidden || !t.coach;
+  if (!t.coach) return;
   coach.style.background = t.coach.bg;
   coach.style.border = `1px solid ${t.coach.border}`;
   coach.querySelector("svg").setAttribute("stroke", t.coach.color);

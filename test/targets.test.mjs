@@ -81,3 +81,20 @@ test("the portal's week, with today's live minutes", () => {
   assert.deepEqual(daysFromWeek(week, 95).map((d) => [d.min, d.tgt]), [[300, 360], [95, 360], [0, 0]]);
   assert.equal(daysFromWeek(null, 1), null);
 });
+
+test("weekend: the Today ring shows the time with no goal; the week stays Mon–Fri", () => {
+  const t = targets(wk([480, 480, 480, 480, 480], 5), { state: "running", nowMin: 11 * 60, weekendMin: 95 });
+  assert.deepEqual([t.rings[0].value, t.rings[0].of, t.rings[0].pct, t.rings[0].sub], ["1h 35m", "", "–", "Weekend"]);
+  assert.equal(t.rings[1].value, "40h");
+  assert.match(t.coach.text, /^Weekend\. Time you track today is saved \(1h 35m so far\)/);
+  assert.equal(t.week.length, 5);
+});
+
+test("no goal (not required to track): hours only, no coaching line", () => {
+  const days = wk([300, 200, 50], 2).map((d) => ({ ...d, tgt: 0 }));
+  const t = targets(days, { state: "running", nowMin: 15 * 60, noGoal: true });
+  assert.deepEqual(t.rings.map((r) => [r.value, r.of, r.pct, r.sub]), [["50m", "", "–", "No goal"], ["9h 10m", "", "–", "No goal"]]);
+  assert.equal(t.coach, null);
+  assert.deepEqual(t.week.map((d) => d.value), ["5:00", "3:20", "0:50", "—", "—"]);
+  assert.equal(t.endLine, "");
+});
