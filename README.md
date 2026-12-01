@@ -81,8 +81,8 @@ npm start
 
 ## Design check
 
-The window follows the "Portal and tracker" design (Tracker.dc.html): 400px
-wide like the design (the content is 400 × 572). `test/ui/designCompare.mjs`
+The window follows the "Portal and tracker" design (Tracker.dc.html): its
+content is the design's 400 × 720 (as tall as the screen allows). `test/ui/designCompare.mjs`
 plays each of the design's 19 states on the real `index.html` + `renderer.js`
 in Chromium (Firebase and the Electron bridge faked) and compares every
 control and line of text with the design, saving both to `screenshots/design/`.

@@ -506,11 +506,12 @@ if (!isDev) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    // The design's width (Tracker.dc.html: 400px). Content size, so window
-    // borders (Windows) don't take from it; the height is what it was.
+    // The design's size (Tracker.dc.html: 400 × 720), as content size so
+    // window borders (Windows) don't take from it. On a screen too short for
+    // it, as tall as the screen allows (the middle then scrolls, no bar).
     useContentSize: true,
     width: 400,
-    height: 572,
+    height: Math.min(720, screen.getPrimaryDisplay().workAreaSize.height - 40),
     resizable: false,
     backgroundColor: "#0b0b0c", // the design's background, no white flash
     webPreferences: {

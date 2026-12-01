@@ -117,8 +117,8 @@ const hms = (s) => s.split(":").reduce((a, x) => a * 60 + +x, 0);
 
 async function openMine(browser, name) {
   const sc = { ...BASE, ...STATES[name] };
-  // WINDOW=1: the real window's content (400 × 572) instead.
-  const ctx = await browser.newContext({ viewport: { width: 400, height: process.env.WINDOW ? 572 : 720 }, timezoneId: "Asia/Karachi" });
+  // The real window's content is the design's 400 × 720.
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 720 }, timezoneId: "Asia/Karachi" });
   const page = await ctx.newPage();
   const startMs = sc.start ? at(sc.date, sc.start) : at(sc.date, sc.now || "09:00");
   await page.clock.install({ time: sc.loginAt ? at(sc.date, sc.loginAt) : startMs });
@@ -246,11 +246,10 @@ async function openDesign(browser, name) {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) if (n.textContent === "Team Tracker") n.textContent = "Activity Tracker";
     // And the app's logo instead of the design's placeholder ring (Aasil).
-    const ring = document.querySelector(".tt header svg");
-    if (ring) {
+    for (const ring of [...document.querySelectorAll(".tt svg")].filter((x) => x.querySelector('circle[stroke="#00a56a"]') && x.closest(".tt > header, .tt > div:first-child, header"))) {
       const img = document.createElement("img");
-      img.width = 22;
-      img.height = 22;
+      img.width = ring.width.baseVal.value;
+      img.height = ring.height.baseVal.value;
       ring.replaceWith(img);
     }
   });
