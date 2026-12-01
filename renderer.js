@@ -2686,8 +2686,12 @@ function ensureRemovedTimeWatch() {
   if (removedWatchDate === today) return;
   stopRemovedTimeWatch();
   removedWatchDate = today;
+  // Its first answer is what the portal's numbers already include; only a
+  // later one (a screenshot deleted while open) is a change here.
+  let first = true;
   stopRemovedWatch = watchRemovedTimeForDay(currentUser.uid, today, (ms) => {
-    if (ms !== removedTodayMs) localChange();
+    if (!first && ms !== removedTodayMs) localChange();
+    first = false;
     removedTodayMs = ms;
     renderTodayTotalTime();
   });
