@@ -2441,7 +2441,8 @@ async function loadTrackerWeek() {
   try {
     const token = await currentUser.getIdToken();
     const res = await window.tracker.getTrackerWeek(token);
-    if (res?.ok && res.week?.days?.length) {
+    // Two loads can overlap (sign-in, then a change): the newer one wins.
+    if (res?.ok && res.week?.days?.length && askedAt >= weekLoadedAtMs) {
       trackerWeek = res.week;
       weekLoadedAtMs = askedAt;
       void window.tracker.storeSet("trackerWeek", { uid: currentUser.uid, week: trackerWeek });
