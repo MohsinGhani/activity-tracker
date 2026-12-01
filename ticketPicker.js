@@ -233,9 +233,11 @@ export function createTicketPicker({
 
   function fitMenu() {
     // The window is small and fixed: keep the menu inside it.
+    // The design's 420px, less when it would run under the footer (the menu
+    // sits in the scrolling middle part, which clips it).
     const top = field.getBoundingClientRect().bottom + 6;
-    // The design's 420px, less when the window is shorter.
-    menu.style.maxHeight = `${Math.min(420, Math.max(200, window.innerHeight - top - 12))}px`;
+    const bottom = (document.getElementById("main")?.getBoundingClientRect().bottom ?? window.innerHeight) - 8;
+    menu.style.maxHeight = `${Math.min(420, Math.max(200, bottom - top))}px`;
   }
 
   function open() {

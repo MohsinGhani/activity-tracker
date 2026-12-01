@@ -44,7 +44,9 @@ const week = (date, mins, todayIdx, opts = {}) => ({
   today: date, required: true, weeklyHours: opts.weekly || 40, usualStartMin: opts.usual ?? 605,
   days: ["Mon", "Tue", "Wed", "Thu", "Fri"].map((label, k) => {
     const off = (opts.off || []).includes(k);
-    return { date: `d${k}`, label, today: k === todayIdx, future: k > todayIdx, minutes: k < todayIdx ? mins[k] || 0 : 0, goal: off ? 0 : opts.dayTarget || 480, off };
+    // Today's numbers as the portal has them (used when no session runs).
+    const t = k === todayIdx ? opts.today || { active: 0, manual: 0 } : null;
+    return { date: `d${k}`, label, today: k === todayIdx, future: k > todayIdx, minutes: k < todayIdx ? mins[k] || 0 : t ? t.active + t.manual : 0, active: t?.active ?? 0, manual: t?.manual ?? 0, goal: off ? 0 : opts.dayTarget || 480, off };
   }),
 });
 // A finished session today with this much active time.
@@ -62,7 +64,7 @@ const STATES = {
   tracking: {},
   start: { now: "09:52", ticket: null, start: null, endedSessions: [], manual: [] },
   paused: { pauseFor: 6 },
-  ended: { endedSessions: [ended("e1", WED, "08:00", 125), ended("e2", WED, "10:17", 3), ended("e3", WED, "12:38", 202), ended("e4", WED, "16:15", 144)], manual: [STANDUP, { from: "16:00", to: "16:15", note: "INC-215 · Attendance export to CSV", t: "i215" }], start: null, now: "19:05", endedAt: "19:05" },
+  ended: { week: week(WED, [492, 465], 2, { today: { active: 474, manual: 27 } }), endedSessions: [ended("e1", WED, "08:00", 125), ended("e2", WED, "10:17", 3), ended("e3", WED, "12:38", 202), ended("e4", WED, "16:15", 144)], manual: [STANDUP, { from: "16:00", to: "16:15", note: "INC-215 · Attendance export to CSV", t: "i215" }], start: null, now: "19:05", endedAt: "19:05" },
   login: { signedOut: true },
   todayDone: { run: "5:42:09", endedSessions: [ended("e1", WED, "07:00", 158), ended("e2", WED, "10:17", 3)] },
   fridayAlmost: { date: "2026-11-20", week: week("2026-11-20", [470, 465, 455, 454], 4), endedSessions: [ended("e1", "2026-11-20", "07:00", 243)], manual: [{ from: "12:00", to: "12:12", note: "Stand-up call" }], start: "13:18", run: "3:51:40", ticket: "i215" },

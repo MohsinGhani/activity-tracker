@@ -1295,8 +1295,8 @@ async function endCurrentSession(endTimeMs = null) {
     clearSessionState();
     await refreshTodayEndedSeconds();
     renderTodayTotalTime();
+    localChange();
     setInactiveUI();
-    void loadTrackerWeek();
   }
 
   return firebaseSaved;
@@ -2422,6 +2422,13 @@ function setInactiveUI() {
 // live numbers on this computer (active + manual).
 let trackerWeek = null;
 let weekLoadedAtMs = 0;
+// Today changed here (End, manual time, a screenshot deleted): the portal's
+// numbers are stale until the week is loaded again, which this asks for.
+let localChangeAtMs = 0;
+function localChange() {
+  localChangeAtMs = Date.now();
+  void loadTrackerWeek();
+}
 let weekTimer = null;
 
 function todayManualMin() {
@@ -2430,12 +2437,13 @@ function todayManualMin() {
 
 async function loadTrackerWeek() {
   if (!currentUser || !window.tracker.getTrackerWeek) return;
+  const askedAt = Date.now();
   try {
     const token = await currentUser.getIdToken();
     const res = await window.tracker.getTrackerWeek(token);
     if (res?.ok && res.week?.days?.length) {
       trackerWeek = res.week;
-      weekLoadedAtMs = Date.now();
+      weekLoadedAtMs = askedAt;
       void window.tracker.storeSet("trackerWeek", { uid: currentUser.uid, week: trackerWeek });
     }
   } catch (err) {
@@ -2492,7 +2500,16 @@ let lastTargetsHtml = "";
 function renderTargets() {
   const section = $("targets");
   if (!section) return;
-  const liveMin = todayActiveMin + todayManualMin();
+  // While a session runs: the live numbers here. Otherwise the portal's own
+  // (the same rounding as Weekly Hours), once it has today's latest changes.
+  const portalToday = trackerWeek?.days?.find((x) => x.today);
+  const usePortal =
+    !currentSessionId && Number.isFinite(portalToday?.active) && Number.isFinite(portalToday?.manual) && weekLoadedAtMs >= localChangeAtMs;
+  const liveMin = usePortal ? portalToday.minutes : todayActiveMin + todayManualMin();
+  if (usePortal) {
+    todayTotalTime.textContent = hm(portalToday.active);
+    if (manualTimeValue) manualTimeValue.textContent = hm(portalToday.manual);
+  }
   const days = trackerWeek ? daysFromWeek(trackerWeek, liveMin) : null;
   // Day wrapped: today's total even without the week.
   $("summary-today").textContent = hm(liveMin);
@@ -2669,6 +2686,7 @@ function ensureRemovedTimeWatch() {
   stopRemovedTimeWatch();
   removedWatchDate = today;
   stopRemovedWatch = watchRemovedTimeForDay(currentUser.uid, today, (ms) => {
+    if (ms !== removedTodayMs) localChange();
     removedTodayMs = ms;
     renderTodayTotalTime();
   });
@@ -2871,7 +2889,9 @@ async function submitManualEntry(event) {
     const date = getPkDateString(c.start);
     const id = await addManualTime(currentUser.uid, { date, start: c.start, end: c.end, note, ...extra });
     const added = { id, start: c.start, end: c.end, minutes: c.len, note, t: extra.t };
-    manualEntries = [...manualEntries, added].sort((a, b) => a.start - b.start);
+    // By id: a reload that already brought it back can't list it twice.
+    manualEntries = [...manualEntries.filter((x) => x.id !== id), added].sort((a, b) => a.start - b.start);
+    localChange();
     sendTrackerEvent(manualTimeEvent("manual_time.created", added));
     closeManualDialog();
     renderManualTime();
@@ -2891,6 +2911,7 @@ async function removeManualEntry(entry) {
   try {
     await deleteManualTime(entry.id);
     manualEntries = manualEntries.filter((x) => x.id !== entry.id);
+    localChange();
     sendTrackerEvent(manualTimeEvent("manual_time.deleted", entry));
     renderManualTime();
     renderTodayTotalTime();
