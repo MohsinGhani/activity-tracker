@@ -227,6 +227,7 @@ async function openMine(browser, name) {
   }
   if (sc.then === "update") await page.evaluate(() => window.__fireUpdate("1.0.9"));
   await page.clock.runFor(200);
+  if (process.env.DUMP) console.log("toasts:", await page.locator(".toast").allInnerTexts());
   if (process.env.DUMP) console.log(await page.evaluate(() => ({ main: document.getElementById("main").scrollTop, mainH: document.getElementById("main").scrollHeight + "/" + document.getElementById("main").clientHeight, active: document.activeElement?.id, menu: document.getElementById("ticket-menu").getBoundingClientRect().bottom })));
   return { page, ctx, sc, errors };
 }
@@ -244,6 +245,14 @@ async function openDesign(browser, name) {
   await page.evaluate(() => {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) if (n.textContent === "Team Tracker") n.textContent = "Activity Tracker";
+    // And the app's logo instead of the design's placeholder ring (Aasil).
+    const ring = document.querySelector(".tt header svg");
+    if (ring) {
+      const img = document.createElement("img");
+      img.width = 22;
+      img.height = 22;
+      ring.replaceWith(img);
+    }
   });
   return page;
 }
