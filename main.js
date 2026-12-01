@@ -509,6 +509,7 @@ function createWindow() {
     width: 600,
     height: 600,
     resizable: false,
+    backgroundColor: "#0b0b0c", // the design's background, no white flash
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -1010,6 +1011,27 @@ ipcMain.handle("linear-tickets", async (_e, idToken) => {
     };
   } catch (error) {
     await logError("linear-tickets", error);
+    return { ok: false, code: "offline", message: error?.message || "Network error" };
+  }
+});
+
+// This week's minutes and each day's goal for the Today and This week rings
+// (portal GET /api/tracker/week, the Weekly Hours rules). Answers
+// { ok: true, week } or { ok: false, code, message }.
+ipcMain.handle("tracker-week", async (_e, idToken) => {
+  if (typeof idToken !== "string" || !idToken) {
+    return { ok: false, code: "signed_out", message: "Not signed in" };
+  }
+  try {
+    const res = await fetch(`${PORTAL_URL}/api/tracker/week`, {
+      headers: { authorization: `Bearer ${idToken}`, accept: "application/json" },
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.ok && Array.isArray(body?.days)) return { ok: true, week: body };
+    return { ok: false, status: res.status, code: res.status === 401 ? "signed_out" : "error", message: body?.message || `HTTP ${res.status}` };
+  } catch (error) {
+    await logError("tracker-week", error);
     return { ok: false, code: "offline", message: error?.message || "Network error" };
   }
 });

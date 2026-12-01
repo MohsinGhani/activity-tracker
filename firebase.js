@@ -348,13 +348,16 @@ export async function getManualTimeForDay(userId, date) {
         end: toDateOrNull(data.end),
         minutes: Number(data.minutes) || 0,
         note: typeof data.note === "string" ? data.note : "",
+        t: typeof data.t === "string" ? data.t : null,
       };
     })
     .filter((entry) => entry.start && entry.end)
     .sort((a, b) => a.start - b.start);
 }
 
-export async function addManualTime(userId, { date, start, end, note }) {
+// t/task: the Linear ticket the time was for (the "For" field), saved like a
+// session's task so the portal can show it on that ticket.
+export async function addManualTime(userId, { date, start, end, note, t, task }) {
   const docRef = await addDoc(collection(db, "manualTime"), {
     userId,
     date,
@@ -362,6 +365,7 @@ export async function addManualTime(userId, { date, start, end, note }) {
     end: Timestamp.fromDate(end),
     minutes: Math.round((end.getTime() - start.getTime()) / 60000),
     note,
+    ...(t ? { t, task } : {}),
     createdAt: serverTimestamp(),
   });
   return docRef.id;

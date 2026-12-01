@@ -20,6 +20,7 @@ files:
   - manualOverride.js
   - tickets.js
   - ticketPicker.js
+  - targets.js
   - config.js
   - assets/**
   - package.json

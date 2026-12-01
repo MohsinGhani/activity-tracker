@@ -78,3 +78,16 @@ stay counted as active.
 npm install
 npm start
 ```
+
+## Design check
+
+The window follows the "Portal and tracker" design (Tracker.dc.html): a
+400px column in the middle of the 600 × 600 window. `test/ui/designCompare.mjs`
+plays each of the design's 19 states on the real `index.html` + `renderer.js`
+in Chromium (Firebase and the Electron bridge faked) and compares every
+control and line of text with the design, saving both to `screenshots/design/`.
+
+1. Serve the design's files (`Tracker*.dc.html` and the design runtime as
+   `support.js`): `python3 -m http.server 4801` in that folder.
+2. `DESIGN_URL=http://127.0.0.1:4801 PLAYWRIGHT=<path to playwright/index.mjs> node test/ui/designCompare.mjs [state …]`
+   (`WINDOW=1` screenshots the real window size instead).
