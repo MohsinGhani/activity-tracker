@@ -59,6 +59,8 @@ export function watchRemovedTimeForDay(userId, date, onChange) { fb().removedCb 
 fs.writeFileSync(path.join(dir, "screenshotStorage.js"), "export async function uploadScreenshot() { return {}; }");
 fs.copyFileSync(new URL("../manualOverride.js", import.meta.url), path.join(dir, "manualOverride.js"));
 fs.copyFileSync(new URL("../targets.js", import.meta.url), path.join(dir, "targets.js"));
+fs.copyFileSync(new URL("../config.js", import.meta.url), path.join(dir, "config.js"));
+fs.copyFileSync(new URL("../flavor.js", import.meta.url), path.join(dir, "flavor.js"));
 fs.copyFileSync(new URL("../tickets.js", import.meta.url), path.join(dir, "tickets.js"));
 // Fake ticket menu: the test picks through fb.picker.onPick and sees what
 // the menu would draw in fb.pickerState.

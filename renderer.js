@@ -21,6 +21,7 @@ import { uploadScreenshot } from "./screenshotStorage.js";
 import { applyManualOverride, mergeWindows } from "./manualOverride.js";
 import { createTicketPicker } from "./ticketPicker.js";
 import { clock, daysFromWeek, hm, t12, targets } from "./targets.js";
+import { IS_DEV_BUILD } from "./config.js";
 import {
   dayKey,
   isNote,
@@ -175,6 +176,11 @@ const logoutBtn = document.getElementById("logout-btn");
 const rememberCheckbox = document.getElementById("remember-me");
 const openLogBtn = document.getElementById("open-log-btn");
 const $ = (id) => document.getElementById(id);
+// The Dev build says so, so it's never mistaken for the real tracker.
+if (IS_DEV_BUILD) {
+  document.title = "Activity Tracker Dev";
+  for (const id of ["dev-badge", "dev-badge-login"]) $(id).hidden = false;
+}
 const picker = createTicketPicker({
   // A row of "Today's notes" goes back to that note.
   onPick: (ticket) => void (isNote(ticket) ? pickNote(ticket.title) : pickTicket(ticket)),

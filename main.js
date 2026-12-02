@@ -19,6 +19,14 @@ const path = require("path");
 const fs = require("fs");
 const Store = require("electron-store");
 const { autoUpdater } = require("electron-updater");
+// "dev" for the Dev build (scripts/set-flavor.mjs): the separate "Activity
+// Tracker Dev" app on the Dev Firebase project and Dev portal. It doesn't
+// open at login, and it updates from the Dev builds only (its own update
+// address, electron-builder.dev.yml).
+const IS_DEV_BUILD = require("./flavor.json").flavor === "dev";
+// Its own data folder (sign-in, saved session, settings), never the real
+// app's: set before anything reads it (the store, the single-instance lock).
+if (IS_DEV_BUILD) app.setPath("userData", path.join(app.getPath("appData"), "Activity Tracker Dev"));
 const { execFile } = require("child_process");
 const util = require("util");
 const crypto = require("crypto");
@@ -985,9 +993,10 @@ ipcMain.handle("get-activity-context", async () => {
   }
 });
 
-// The portal the tracker talks to (prod unless TRACKER_PORTAL_URL is set).
+// The portal the tracker talks to: the Dev portal for the Dev build, else
+// production (TRACKER_PORTAL_URL overrides either).
 const PORTAL_URL = (
-  process.env.TRACKER_PORTAL_URL || "https://portal.incitertech.com"
+  process.env.TRACKER_PORTAL_URL || (IS_DEV_BUILD ? "https://items-vuejs.vercel.app" : "https://portal.incitertech.com")
 ).replace(/\/+$/, "");
 
 // The signed-in person's open Linear tickets. The portal asks Linear with its
@@ -1184,7 +1193,7 @@ ipcMain.handle("get-idle-time", async () => {
 });
 
 app.whenReady().then(() => {
-  if (!isDev) {
+  if (!isDev && !IS_DEV_BUILD) {
     enableAutoLaunch();
   }
 

@@ -22,6 +22,8 @@ files:
   - ticketPicker.js
   - targets.js
   - config.js
+  - flavor.js
+  - flavor.json
   - assets/**
   - package.json
   - node_modules/**

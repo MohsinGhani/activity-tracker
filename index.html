@@ -32,7 +32,7 @@
         <div style="display: flex; flex-direction: column; align-items: center; gap: 14px">
           <!-- The app's logo (the design has a placeholder ring here). -->
           <img src="assets/logo.png" alt="" width="44" height="44" style="object-fit: contain" />
-          <span style="display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="font-size: 20px; font-weight: 600">Activity Tracker</span><span style="font-size: 13px; color: #a1a1aa">Sign in with your portal account</span></span>
+          <span style="display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600">Activity Tracker<span id="dev-badge-login" data-not-in-design hidden class="tt-dev-badge">DEV</span></span><span style="font-size: 13px; color: #a1a1aa">Sign in with your portal account</span></span>
         </div>
         <form id="login-form" style="display: flex; flex-direction: column; gap: 14px">
           <label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #a1a1aa">Email<input id="email" type="email" placeholder="you@company.com" autocomplete="email" spellcheck="false" class="tt-input" style="height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: #141416; color: #f4f4f5; font-size: 14px" /></label>
@@ -49,7 +49,7 @@
         <header style="display: flex; align-items: center; gap: 10px; height: 52px; flex: 0 0 52px; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,0.06)">
           <!-- The app's logo (the design has a placeholder ring here). -->
           <img src="assets/logo.png" alt="" width="22" height="22" style="flex: 0 0 22px; object-fit: contain" />
-          <span style="flex: 1; display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 14px; font-weight: 600">Activity Tracker</span><span id="date-label" style="font-size: 11px; color: #a1a1aa"></span></span>
+          <span style="flex: 1; display: flex; flex-direction: column; line-height: 1.2"><span style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600">Activity Tracker<span id="dev-badge" data-not-in-design hidden class="tt-dev-badge">DEV</span></span><span id="date-label" style="font-size: 11px; color: #a1a1aa"></span></span>
           <span id="sync-pill" title="Everything is saved to the portal" style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #34d399"><span id="sync-dot" style="width: 7px; height: 7px; border-radius: 50%; background: #34d399"></span><span id="sync-text">Synced</span></span>
           <span style="position: relative">
             <button id="account-btn" type="button" class="tt-ghost" aria-haspopup="menu" aria-expanded="false" aria-label="Account. Settings and sign out" style="width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.14); background: #18181b; color: #f4f4f5; font-size: 13px; font-weight: 600; cursor: pointer"></button>
