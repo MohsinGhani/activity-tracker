@@ -5,6 +5,12 @@ on:
     tags:
       - "v*"
 
+# The installers are published to this repository's releases with the
+# workflow's own token (as the Dev build does), not a person's token: it
+# keeps working whoever owns the repository.
+permissions:
+  contents: write
+
 jobs:
   release_windows:
     runs-on: windows-latest
@@ -31,7 +37,7 @@ jobs:
 
       - run: npm run dist:win
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           PYTHON: python
   release_mac:
     runs-on: macos-latest
@@ -79,7 +85,7 @@ jobs:
 
       - run: npm run dist:mac
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           CSC_NAME: Inciter Tech Activity Tracker
 
       - name: Verify the app is signed with the stable certificate
@@ -114,4 +120,4 @@ jobs:
       - run: npx electron-builder install-app-deps
       - run: npm run dist:linux
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
