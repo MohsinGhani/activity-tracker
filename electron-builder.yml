@@ -3,7 +3,7 @@ productName: Activity Tracker
 
 publish:
   provider: github
-  owner: MohsinGhani
+  owner: dev-mohsinghani
   repo: activity-tracker
 
 directories:
