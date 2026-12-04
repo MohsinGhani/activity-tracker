@@ -12,7 +12,7 @@ artifactName: Activity-Tracker-Dev-${version}-${arch}.${ext}
 # Dev build action refreshes; the real app updates from real releases only.
 publish:
   provider: generic
-  url: https://github.com/MohsinGhani/activity-tracker/releases/download/dev-latest
+  url: https://github.com/dev-mohsinghani/activity-tracker/releases/download/dev-latest
 
 directories:
   output: release
