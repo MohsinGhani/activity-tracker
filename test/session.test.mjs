@@ -58,6 +58,9 @@ export function watchRemovedTimeForDay(userId, date, onChange) { fb().removedCb 
 `);
 fs.writeFileSync(path.join(dir, "screenshotStorage.js"), "export async function uploadScreenshot() { return {}; }");
 fs.copyFileSync(new URL("../manualOverride.js", import.meta.url), path.join(dir, "manualOverride.js"));
+fs.copyFileSync(new URL("../targets.js", import.meta.url), path.join(dir, "targets.js"));
+fs.copyFileSync(new URL("../config.js", import.meta.url), path.join(dir, "config.js"));
+fs.copyFileSync(new URL("../flavor.js", import.meta.url), path.join(dir, "flavor.js"));
 fs.copyFileSync(new URL("../tickets.js", import.meta.url), path.join(dir, "tickets.js"));
 // Fake ticket menu: the test picks through fb.picker.onPick and sees what
 // the menu would draw in fb.pickerState.
@@ -115,6 +118,7 @@ function fakeElement() {
     addEventListener(type, fn) { this.handlers[type] = fn; },
     appendChild() {}, remove() {}, append() {}, replaceChildren() {}, setAttribute() {},
     reset() {}, focus() {},
+    querySelector() { return fakeElement(); }, closest() { return null; },
     // Enough of a canvas for a screenshot to be "encoded".
     getContext: () => ({ drawImage() {} }),
     toBlob: (cb) => cb({ size: 1 }),
@@ -128,6 +132,8 @@ async function launch(atMs) {
   const els = {};
   globalThis.document = {
     getElementById: (id) => (els[id] ??= fakeElement()),
+    createTextNode: (t) => ({ textContent: t }),
+    addEventListener() {},
     createElement: () => { const e = fakeElement(); (fb.created ||= []).push(e); return e; },
   };
   const listeners = {};
@@ -420,10 +426,10 @@ test("K: Today's total drops as soon as a screenshot's time is removed (INC-222)
   await app.click("start-btn");
   await advance(30 * MIN, { working: true });
   const before = app.els["today-total-time"].textContent;
-  assert.match(before, /^00h 30m/);
+  assert.match(before, /^30m$/);
   fb.removedCb(10 * MIN); // the portal deleted a screenshot: 10 min of active time removed
   await flush();
-  assert.match(app.els["today-total-time"].textContent, /^00h 20m/);
+  assert.match(app.els["today-total-time"].textContent, /^20m$/);
 });
 
 test("L: a heartbeat every 2 minutes while a session is open, paused too; none after it ends", async () => {
@@ -481,7 +487,7 @@ test("M: Start needs a ticket; the session records it, this computer and the ver
   fb.autoPick = false;
   fb.lastInputMs = at(22, 9);
   const app = await launch(at(22, 9));
-  assert.equal(app.els["start-btn"].textContent, "Choose a ticket to start");
+  assert.equal(app.els["start-btn-text"].textContent, "Choose a ticket to start");
   assert.equal(fb.pickerState.required, true);
   assert.deepEqual(fb.ticketCalls, ["id-token-u1"], "tickets load once at sign-in, with the login's token");
   assert.equal(fb.pickerState.tickets.length, 2);
@@ -491,7 +497,7 @@ test("M: Start needs a ticket; the session records it, this computer and the ver
   assert.equal(fb.pickerOpened, 1, "Start should open the ticket menu");
 
   await pick(TICKETS[0]);
-  assert.equal(app.els["start-btn"].textContent, "▶ Start Session");
+  assert.equal(app.els["start-btn-text"].textContent, "Start");
   await app.click("start-btn");
   await advance(20 * MIN, { working: true });
 
@@ -610,11 +616,11 @@ test("M: the pick survives a restart the same day, not the next morning", async 
 
   const app2 = await launch(at(22, 15)); // reopened the same afternoon
   assert.equal(fb.pickerState.selected?.id, "iss-215");
-  assert.equal(app2.els["start-btn"].textContent, "▶ Start Session");
+  assert.equal(app2.els["start-btn-text"].textContent, "Start");
 
   const app3 = await launch(at(23, 9)); // next morning
   assert.equal(fb.pickerState.selected, null);
-  assert.equal(app3.els["start-btn"].textContent, "Choose a ticket to start");
+  assert.equal(app3.els["start-btn-text"].textContent, "Choose a ticket to start");
 });
 
 test("M: a running session restored after a restart keeps its ticket and blocks", async () => {
@@ -813,11 +819,11 @@ test("O: a note is only used once added; Start then works and the session keeps 
   await noteMode(true);
   assert.equal(fb.pickerState.noteMode, true);
   assert.equal(fb.noteFocused, 1, "the note box gets the focus");
-  assert.equal(app.els["start-btn"].textContent, "Add a note to start");
+  assert.equal(app.els["start-btn-text"].textContent, "Add a note to start");
 
   // Typed but not added: Start doesn't create it, it goes back to the box.
   await typeNote("Client call prep");
-  assert.equal(app.els["start-btn"].textContent, "Add a note to start");
+  assert.equal(app.els["start-btn-text"].textContent, "Add a note to start");
   await app.click("start-btn");
   assert.equal(sessions().length, 0, "nothing started from a typed-only note");
   assert.equal(fb.noteFocused, 2);
@@ -829,7 +835,7 @@ test("O: a note is only used once added; Start then works and the session keeps 
   await addNote("  Client   call prep ");
   assert.equal(fb.pickerState.selected?.type, "note");
   assert.equal(fb.pickerState.noteText, "", "the box is cleared once added");
-  assert.equal(app.els["start-btn"].textContent, "▶ Start Session");
+  assert.equal(app.els["start-btn-text"].textContent, "Start");
   await app.click("start-btn");
   await advance(20 * MIN, { working: true });
 
@@ -923,13 +929,13 @@ test("O: today's notes and the added note survive a restart the same day, not th
   assert.equal(fb.pickerState.noteMode, true);
   assert.equal(fb.pickerState.selected?.title, "Team training");
   assert.deepEqual(fb.pickerState.notes.map((n) => n.title), ["Team training"]);
-  assert.equal(app2.els["start-btn"].textContent, "▶ Start Session");
+  assert.equal(app2.els["start-btn-text"].textContent, "Start");
 
   const app3 = await launch(at(25, 9));
   assert.equal(fb.pickerState.noteMode, false);
   assert.equal(fb.pickerState.selected, null);
   assert.deepEqual(fb.pickerState.notes, [], "a new day starts with no notes");
-  assert.equal(app3.els["start-btn"].textContent, "Choose a ticket to start");
+  assert.equal(app3.els["start-btn-text"].textContent, "Choose a ticket to start");
 });
 
 test("O: 'Pick a ticket instead' keeps the running note until a ticket is picked; logout forgets today's notes", async () => {
