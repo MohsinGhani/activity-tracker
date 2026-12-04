@@ -721,6 +721,28 @@ test("N: pause, resume, idle, the midnight restart and a restart while running s
   assert.deepEqual(events(), [{ type: "timer.started", firstOfDay: true }]);
 });
 
+// 3 Dec: the PC went off with the timer running; next day the app closed that
+// session and started a new one by itself, and no "started work" was posted.
+test("N: the app starting a session by itself the next morning posts 'started work' once", async () => {
+  reset();
+  fb.lastInputMs = at(24, 9);
+  const app = await launch(at(24, 9));
+  await app.click("start-btn");
+  await advance(61 * MIN, { working: true }); // the PC is switched off at 10:01
+  assert.deepEqual(events(), [{ type: "timer.started", firstOfDay: true }]);
+
+  await launch(at(25, 14, 30)); // next day: the app reopens and starts a session itself
+  await flush(50);
+  assert.equal(sessions().length, 2, "a new session was started automatically");
+  assert.deepEqual(events().map((e) => e.firstOfDay), [true, true], "the new day is announced");
+
+  await advance(2 * H, { working: true }); // the PC goes off again at 16:30
+  await launch(at(25, 16, 35)); // and the app starts a session itself again
+  await flush(50);
+  assert.equal(sessions().length, 3);
+  assert.deepEqual(events().map((e) => e.firstOfDay), [true, true], "nothing more the same day");
+});
+
 test("N: a failed send is tried once more after 30 s and never stops the work; the next Start tries again", async () => {
   reset();
   fb.eventReply = () => ({ ok: false, code: "offline" });
