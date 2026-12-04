@@ -651,12 +651,17 @@ function sendTrackerEvent(event, onSent) {
 // Start button: "has started work" is posted for the first start of the
 // Pakistan-time day only. The day is remembered once the portal has it, so a
 // failed send is tried again on the next Start that day.
-async function sendTimerStarted() {
+// The app also starts a session by itself when it reopens after the PC went
+// off with the timer running. That counts as starting work too, but only the
+// first start of the day is sent (onlyFirst), so an ordinary restart later in
+// the day stays quiet.
+async function sendTimerStarted({ onlyFirst = false } = {}) {
   const uid = currentUser?.uid;
   if (!uid) return;
   const day = getPkDateString();
   const last = await window.tracker.storeGet("workStartedDay").catch(() => null);
   const firstOfDay = !(last && last.uid === uid && last.day === day);
+  if (onlyFirst && !firstOfDay) return;
   sendTrackerEvent({ type: "timer.started", firstOfDay }, () => {
     if (firstOfDay && currentUser?.uid === uid) {
       void window.tracker.storeSet("workStartedDay", { uid, day });
@@ -1346,13 +1351,17 @@ async function restoreSession() {
     openSegment = storedSegments?.open ?? null;
     sessionTaskId = openSegment?.t || segmentLog[segmentLog.length - 1]?.t || null;
 
+    // The session being replaced; recovery clears it. Only a session from an
+    // earlier day means today's work hasn't started yet (see below).
+    const replacedStartedAtMs = sessionStartedAtMs;
+
     if (pendingSessionEndAtMs) {
       const endpointMs = Number.isFinite(lastPersistedAtMs)
         ? Math.min(pendingSessionEndAtMs, lastPersistedAtMs)
         : pendingSessionEndAtMs;
       const recovered = await recoverPendingShutdownSession(endpointMs);
       if (recovered) {
-        await startNewSessionAfterRecovery();
+        await startNewSessionAfterRecovery(replacedStartedAtMs);
         return;
       }
 
@@ -1370,7 +1379,7 @@ async function restoreSession() {
       const recovered = await recoverPendingShutdownSession(lastPersistedAtMs);
       if (recovered) {
         // Auto-start new session after shutdown recovery
-        await startNewSessionAfterRecovery();
+        await startNewSessionAfterRecovery(replacedStartedAtMs);
         return;
       }
 
@@ -1409,7 +1418,7 @@ async function restoreSession() {
   setInactiveUI();
 }
 
-async function startNewSessionAfterRecovery() {
+async function startNewSessionAfterRecovery(replacedStartedAtMs = null) {
   try {
     const RECOVERY_TIMEOUT = Symbol("session-timeout");
     const sessionId = await withTimeout(
@@ -1444,6 +1453,15 @@ async function startNewSessionAfterRecovery() {
     renderTodayTotalTime();
     setActiveUI();
     showToast("New session started automatically.");
+    // Nobody pressed Start, but work started: post "started work" when the
+    // session it replaced is from an earlier day (the PC went off with the
+    // timer running; 3 Dec: Muzammil, Shariq and Zoya got no message). A
+    // session from today (a restart, or the 00:00 split of a late night)
+    // means work already started today, so nothing is posted.
+    const replacedEarlierDay =
+      Number.isFinite(replacedStartedAtMs) &&
+      getPkDateString(new Date(replacedStartedAtMs)) < getPkDateString();
+    if (replacedEarlierDay) void sendTimerStarted({ onlyFirst: true });
   } catch (err) {
     console.error("Failed to auto-start session after recovery:", err);
     showToast("Session recovered. Please start a new session.");
