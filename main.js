@@ -19,6 +19,14 @@ const path = require("path");
 const fs = require("fs");
 const Store = require("electron-store");
 const { autoUpdater } = require("electron-updater");
+// "dev" for the Dev build (scripts/set-flavor.mjs): the separate "Activity
+// Tracker Dev" app on the Dev Firebase project and Dev portal. It doesn't
+// open at login, and it updates from the Dev builds only (its own update
+// address, electron-builder.dev.yml).
+const IS_DEV_BUILD = require("./flavor.json").flavor === "dev";
+// Its own data folder (sign-in, saved session, settings), never the real
+// app's: set before anything reads it (the store, the single-instance lock).
+if (IS_DEV_BUILD) app.setPath("userData", path.join(app.getPath("appData"), "Activity Tracker Dev"));
 const { execFile } = require("child_process");
 const util = require("util");
 const crypto = require("crypto");
@@ -506,9 +514,14 @@ if (!isDev) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 600,
-    height: 600,
+    // The design's size (Tracker.dc.html: 400 × 720), as content size so
+    // window borders (Windows) don't take from it. On a screen too short for
+    // it, as tall as the screen allows (the middle then scrolls, no bar).
+    useContentSize: true,
+    width: 400,
+    height: Math.min(720, screen.getPrimaryDisplay().workAreaSize.height - 40),
     resizable: false,
+    backgroundColor: "#0b0b0c", // the design's background, no white flash
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -980,9 +993,10 @@ ipcMain.handle("get-activity-context", async () => {
   }
 });
 
-// The portal the tracker talks to (prod unless TRACKER_PORTAL_URL is set).
+// The portal the tracker talks to: the Dev portal for the Dev build, else
+// production (TRACKER_PORTAL_URL overrides either).
 const PORTAL_URL = (
-  process.env.TRACKER_PORTAL_URL || "https://portal.incitertech.com"
+  process.env.TRACKER_PORTAL_URL || (IS_DEV_BUILD ? "https://items-vuejs.vercel.app" : "https://portal.incitertech.com")
 ).replace(/\/+$/, "");
 
 // The signed-in person's open Linear tickets. The portal asks Linear with its
@@ -1010,6 +1024,27 @@ ipcMain.handle("linear-tickets", async (_e, idToken) => {
     };
   } catch (error) {
     await logError("linear-tickets", error);
+    return { ok: false, code: "offline", message: error?.message || "Network error" };
+  }
+});
+
+// This week's minutes and each day's goal for the Today and This week rings
+// (portal GET /api/tracker/week, the Weekly Hours rules). Answers
+// { ok: true, week } or { ok: false, code, message }.
+ipcMain.handle("tracker-week", async (_e, idToken) => {
+  if (typeof idToken !== "string" || !idToken) {
+    return { ok: false, code: "signed_out", message: "Not signed in" };
+  }
+  try {
+    const res = await fetch(`${PORTAL_URL}/api/tracker/week`, {
+      headers: { authorization: `Bearer ${idToken}`, accept: "application/json" },
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.ok && Array.isArray(body?.days)) return { ok: true, week: body };
+    return { ok: false, status: res.status, code: res.status === 401 ? "signed_out" : "error", message: body?.message || `HTTP ${res.status}` };
+  } catch (error) {
+    await logError("tracker-week", error);
     return { ok: false, code: "offline", message: error?.message || "Network error" };
   }
 });
@@ -1158,7 +1193,7 @@ ipcMain.handle("get-idle-time", async () => {
 });
 
 app.whenReady().then(() => {
-  if (!isDev) {
+  if (!isDev && !IS_DEV_BUILD) {
     enableAutoLaunch();
   }
 

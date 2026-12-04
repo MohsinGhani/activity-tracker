@@ -20,6 +20,8 @@ import {
 import { uploadScreenshot } from "./screenshotStorage.js";
 import { applyManualOverride, mergeWindows } from "./manualOverride.js";
 import { createTicketPicker } from "./ticketPicker.js";
+import { clock, daysFromWeek, hm, t12, targets } from "./targets.js";
+import { IS_DEV_BUILD } from "./config.js";
 import {
   dayKey,
   isNote,
@@ -168,22 +170,17 @@ const stopBtn = document.getElementById("stop-btn");
 const endBtn = document.getElementById("end-btn");
 const statusText = document.getElementById("status-text");
 const todayTotalTime = document.getElementById("today-total-time");
-const todayIdleTime = document.getElementById("today-idle-time");
+const todayIdleTime = null; // the design shows tracked and manual time only
 const toastArea = document.getElementById("toast-area");
-const updateBanner = document.getElementById("update-banner");
-const updateMessage = document.getElementById("update-message");
-const updateHint = document.getElementById("update-hint");
-const updateProgressFill = document.getElementById("update-progress-fill");
-const updateActionBtn = document.getElementById("update-action-btn");
 const logoutBtn = document.getElementById("logout-btn");
-const permissionBanner = document.getElementById("permission-banner");
-const permissionMessage = document.getElementById("permission-message");
-const permissionActionBtn = document.getElementById("permission-action-btn");
-const permissionCloseBtn = document.getElementById("permission-close-btn");
 const rememberCheckbox = document.getElementById("remember-me");
-const diagnostics = document.getElementById("diagnostics");
-const diagnosticsText = document.getElementById("diagnostics-text");
 const openLogBtn = document.getElementById("open-log-btn");
+const $ = (id) => document.getElementById(id);
+// The Dev build says so, so it's never mistaken for the real tracker.
+if (IS_DEV_BUILD) {
+  document.title = "Activity Tracker Dev";
+  for (const id of ["dev-badge", "dev-badge-login"]) $(id).hidden = false;
+}
 const picker = createTicketPicker({
   // A row of "Today's notes" goes back to that note.
   onPick: (ticket) => void (isNote(ticket) ? pickNote(ticket.title) : pickTicket(ticket)),
@@ -215,80 +212,148 @@ const picker = createTicketPicker({
 let updateIsReadyToInstall = false;
 let permissionCheckInProgress = false;
 
-function showPermissionBanner({
-  message,
-  actionText = "Open Settings",
-  onAction,
-}) {
-  if (!permissionBanner || !permissionMessage) return;
-  permissionMessage.textContent = message;
-  if (permissionActionBtn) {
-    permissionActionBtn.textContent = actionText;
-    permissionActionBtn.style.display = "";
-    permissionActionBtn.onclick = async () => {
+// ─── Banner: one line under the header (design: offline, update, permission;
+// plus the last error). It takes the coaching line's place while shown. The
+// most urgent one shows: permission, offline, update, error.
+const BANNER_ICON = {
+  offline: "M3 3l14 14M6.5 9.5A6 6 0 0 1 14 9M3 7a10 10 0 0 1 4-2.4M17 7a10 10 0 0 0-3.6-2.2M8.5 12.5a2.5 2.5 0 0 1 3 0M10 15.5h.01",
+  update: "M10 3v9M6 8l4 4 4-4M4 16h12",
+  warn: "M10 6v5M10 14h.01M8.6 3.2L2.4 14a1.6 1.6 0 0 0 1.4 2.4h12.4a1.6 1.6 0 0 0 1.4-2.4L11.4 3.2a1.6 1.6 0 0 0-2.8 0z",
+};
+const BANNER_LOOK = {
+  grey: { color: "#d4d4d8", bg: "#18181b", border: "rgba(255,255,255,0.12)" },
+  blue: { color: "#93c5fd", bg: "rgba(59,130,246,0.08)", border: "rgba(59,130,246,0.3)" },
+  amber: { color: "#fbbf24", bg: "rgba(245,158,11,0.08)", border: "rgba(245,158,11,0.3)" },
+  red: { color: "#f87171", bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.3)" },
+};
+const banners = { permission: null, offline: null, update: null, error: null };
+function setBanner(kind, value) {
+  banners[kind] = value;
+  renderBanner();
+}
+function renderBanner() {
+  const el = $("banner");
+  const b = banners.permission || banners.offline || banners.update || banners.error;
+  el.hidden = !b;
+  renderSync();
+  renderTargets();
+  if (!b) return;
+  const look = BANNER_LOOK[b.look];
+  el.style.background = look.bg;
+  el.style.border = `1px solid ${look.border}`;
+  el.title = b.long || "";
+  $("banner-svg").setAttribute("stroke", look.color);
+  $("banner-icon").setAttribute("d", BANNER_ICON[b.icon]);
+  $("banner-title").textContent = b.title;
+  $("banner-title").style.color = look.color;
+  if (b.text) $("banner-text").replaceChildren(" · ", b.text);
+  else $("banner-text").replaceChildren();
+  const action = $("banner-action");
+  action.hidden = !b.action;
+  action.textContent = b.action || "";
+  action.style.color = look.color;
+  action.style.border = `1px solid ${look.border}`;
+  action.disabled = false;
+  action.onclick = b.onAction || null;
+}
+
+// Header: Synced / Offline / Not saving.
+function renderSync() {
+  const [text, color, title] = banners.permission
+    ? ["Not saving", "#fbbf24", "Screen recording is off"]
+    : banners.offline
+      ? ["Offline", "#a1a1aa", "Saved on this computer"]
+      : ["Synced", "#34d399", "Everything is saved to the portal"];
+  $("sync-text").textContent = text;
+  $("sync-dot").style.background = color;
+  $("sync-pill").style.color = color;
+  $("sync-pill").title = title;
+}
+const onlineChanged = () =>
+  setBanner(
+    "offline",
+    navigator.onLine
+      ? null
+      : {
+          look: "grey",
+          icon: "offline",
+          title: "Offline",
+          text: "saved here, syncs later",
+          long: "Your time is saved on this computer and syncs to the portal when you're back online.",
+        },
+  );
+window.addEventListener("online", onlineChanged);
+window.addEventListener("offline", onlineChanged);
+
+function showPermissionBanner({ title, text, long, actionText = "Fix it", onAction }) {
+  setBanner("permission", {
+    look: "amber",
+    icon: "warn",
+    title,
+    text,
+    long,
+    action: actionText,
+    onAction: async () => {
       if (onAction) await onAction();
-    };
-  }
-  permissionBanner.classList.add("show");
+    },
+  });
 }
 
 function hidePermissionBanner() {
-  if (!permissionBanner) return;
-  permissionBanner.classList.remove("show");
-  if (permissionMessage) permissionMessage.textContent = "";
-  if (permissionActionBtn) {
-    permissionActionBtn.style.display = "none";
-    permissionActionBtn.onclick = null;
-  }
+  setBanner("permission", null);
 }
 
-function showUpdateBanner({ message, hint = "", percent = 0, ready = false }) {
-  updateMessage.textContent = message;
-  updateHint.textContent = hint;
-  updateProgressFill.style.width = `${Math.max(0, Math.min(100, Math.round(percent)))}%`;
-  updateIsReadyToInstall = ready;
-  updateActionBtn.disabled = !ready;
-  updateActionBtn.textContent = ready
-    ? "Restart & Update"
-    : "Downloading update…";
-  updateActionBtn.classList.toggle("btn-success", ready);
-  updateActionBtn.classList.toggle("btn-ghost", !ready);
-  updateBanner.classList.add("show");
+// Only once the update is downloaded: "Update 1.0.12 · session keeps running".
+function showUpdateBanner({ version }) {
+  updateIsReadyToInstall = true;
+  setBanner("update", {
+    look: "blue",
+    icon: "update",
+    title: `Update${version ? ` ${version}` : ""}`,
+    text: "session keeps running",
+    long: `Version ${version || "(new)"} is ready. Restarting takes a few seconds; your session keeps running and nothing is lost.`,
+    action: "Restart",
+    onAction: () => void restartForUpdate(),
+  });
 }
 
 function hideUpdateBanner() {
   updateIsReadyToInstall = false;
-  updateBanner.classList.remove("show");
-  updateMessage.textContent = "";
-  updateHint.textContent = "";
-  updateProgressFill.style.width = "0%";
-  updateActionBtn.disabled = true;
-  updateActionBtn.textContent = "Restart & Update";
-  updateActionBtn.classList.remove("btn-success");
-  updateActionBtn.classList.add("btn-ghost");
+  setBanner("update", null);
 }
 
-if (permissionCloseBtn) {
-  permissionCloseBtn.addEventListener("click", () => {
-    hidePermissionBanner();
-  });
+async function restartForUpdate() {
+  if (!updateIsReadyToInstall) return;
+  const action = $("banner-action");
+  action.disabled = true;
+  action.textContent = "Restarting…";
+  try {
+    const result = await window.tracker.quitAndInstall();
+    if (!result) throw new Error("quitAndInstall failed");
+  } catch (err) {
+    console.error("Update restart failed:", err);
+    showToast("Could not restart for update. Please close the app manually.");
+    renderBanner();
+  }
 }
 
+// The last error (not in the design): the same banner, with the log file.
 function showDiagnostic(message, at = new Date().toISOString()) {
-  if (!diagnostics || !diagnosticsText || !message) return;
-  const time = new Date(at).toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
+  if (!message) return;
+  const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+  setBanner("error", {
+    look: "red",
+    icon: "warn",
+    title: "Something went wrong",
+    text: message,
+    long: `${message} (${time})`,
+    action: "Open log",
+    onAction: () => void window.tracker.openLogFile?.(),
   });
-  diagnosticsText.textContent = `${message} — ${time}`;
-  diagnostics.hidden = false;
 }
 
 function hideDiagnostic() {
-  if (!diagnostics) return;
-  diagnostics.hidden = true;
-  if (diagnosticsText) diagnosticsText.textContent = "";
+  setBanner("error", null);
 }
 
 function friendlyScreenshotError(err) {
@@ -340,11 +405,16 @@ const canStartWith = () => (noteMode ? isNote(selectedTicket) : !!selectedTicket
 
 function resetStartButton() {
   startBtn.disabled = false;
-  startBtn.textContent = canStartWith()
-    ? "▶ Start Session"
-    : noteMode
-      ? "Add a note to start"
-      : "Choose a ticket to start";
+  setStartText(
+    canStartWith()
+      ? "Start"
+      : noteMode
+        ? "Add a note to start"
+        : "Choose a ticket to start",
+  );
+}
+function setStartText(text) {
+  $("start-btn-text").textContent = text;
 }
 
 // Today's notes for the menu (newest first), as pickable rows.
@@ -693,25 +763,6 @@ window.addEventListener("error", (event) => {
   resetStuckButtons();
 });
 
-updateActionBtn.addEventListener("click", async () => {
-  if (!updateIsReadyToInstall) return;
-
-  updateActionBtn.disabled = true;
-  updateActionBtn.textContent = "Restarting...";
-
-  try {
-    const result = await window.tracker.quitAndInstall();
-    if (!result) {
-      throw new Error("quitAndInstall failed");
-    }
-  } catch (err) {
-    console.error("Update restart failed:", err);
-    showToast("Could not restart for update. Please close the app manually.");
-    updateActionBtn.disabled = false;
-    updateActionBtn.textContent = "Restart & Update";
-  }
-});
-
 function getMissingPermissions(result) {
   const missing = [];
   if (!result?.screenRecording) missing.push("Screen Recording");
@@ -753,17 +804,21 @@ async function checkMacOSPermissions() {
 
     if (result?.needsRelaunch) {
       showPermissionBanner({
-        message:
-          "Screen Recording was granted but needs an app relaunch to take effect. Relaunch now so screenshots and activity tracking work.",
-        actionText: "Relaunch now",
+        title: "Relaunch needed",
+        text: "screen recording was just allowed",
+        long: "Screen Recording was granted but needs an app relaunch to take effect. Relaunch now so screenshots and activity tracking work.",
+        actionText: "Relaunch",
         onAction: async () => {
           await window.tracker.relaunchApp();
         },
       });
     } else if (missing.length > 0) {
       showPermissionBanner({
-        message: `Missing permissions: ${missing.join(" and ")}. Click below to open System Settings and grant access so screenshots and activity tracking can work.`,
-        actionText: "Open Settings",
+        // The design's wording when Screen Recording is off.
+        title: !result?.screenRecording ? "Screen recording off" : "Accessibility off",
+        text: !result?.screenRecording ? "time isn't saved" : "idle time isn't detected",
+        long: `Missing: ${missing.join(" and ")}. ${!result?.screenRecording ? "Screenshots can't be taken, so time isn't being saved. " : ""}Turn on ${missing.join(" and ")} for Activity Tracker in System Settings.`,
+        actionText: "Fix it",
         onAction: async () => {
           if (!result?.screenRecording) {
             await window.tracker.openPermissionSettings();
@@ -790,36 +845,11 @@ window.tracker.onUpdateStatus((payload) => {
   const status = payload?.status;
   if (!status) return;
 
-  if (status === "available") {
-    const version = payload?.detail ? ` v${payload.detail}` : "";
-    showUpdateBanner({
-      message: `Update${version} is available and downloading in the background.`,
-      hint: "This update will be ready to install soon.",
-      percent: 0,
-      ready: false,
-    });
-    return;
-  }
-
-  if (status === "downloading") {
-    const percent = Number(payload?.detail?.percent) || 0;
-    showUpdateBanner({
-      message: "Downloading update…",
-      hint: `${percent.toFixed(0)}% complete`,
-      percent,
-      ready: false,
-    });
-    return;
-  }
+  // Downloading happens quietly; the banner shows once it's ready.
+  if (status === "available" || status === "downloading") return;
 
   if (status === "downloaded") {
-    const version = payload?.detail ? `v${payload.detail}` : "latest";
-    showUpdateBanner({
-      message: `Update ${version} downloaded and ready to install.`,
-      hint: "Click Restart & Update to apply it now.",
-      percent: 100,
-      ready: true,
-    });
+    showUpdateBanner({ version: typeof payload?.detail === "string" ? payload.detail : "" });
     return;
   }
 
@@ -846,7 +876,6 @@ window.tracker.onPowerEvent(async (eventName) => {
     if (!isIdle && !isSessionPaused) {
       const idleSeconds = Number(await window.tracker.getIdleTime());
       enterIdleMode(Number.isFinite(idleSeconds) ? idleSeconds * 1000 : 0);
-      showToast("Session idle detected — time will be excluded from duration.");
     }
     return;
   }
@@ -917,6 +946,9 @@ onAuthChange(async (user) => {
       const freshAuthTimeMs = Date.now();
       await window.tracker.storeSet("authTimeMs", freshAuthTimeMs);
       showDashboard(user);
+      await restoreTrackerWeek(user.uid);
+      void loadTrackerWeek();
+      startWeekRefresh();
       await restoreTicketState(user.uid);
       await restoreSession();
       void loadTickets({ force: true });
@@ -928,6 +960,9 @@ onAuthChange(async (user) => {
 
     const authTimeMs = await ensureAuthTimeMs();
     showDashboard(user);
+    await restoreTrackerWeek(user.uid);
+    void loadTrackerWeek();
+    startWeekRefresh();
     await restoreTicketState(user.uid);
     await restoreSession();
     void loadTickets({ force: true });
@@ -939,16 +974,19 @@ onAuthChange(async (user) => {
     clearTimers();
     clearSessionState();
     forgetTickets();
+    stopWeekRefresh();
     todayEndedSeconds = 0;
+    todaySessions = [];
     renderTodayTotalTime();
     showLogin();
     hidePermissionBanner();
   }
 });
 
-loginBtn.addEventListener("click", handleLogin);
-passInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") handleLogin();
+// The form's Sign in button and Enter in either field.
+$("login-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  void handleLogin();
 });
 
 async function handleLogin() {
@@ -963,7 +1001,7 @@ async function handleLogin() {
 
   loginError.textContent = "";
   loginBtn.disabled = true;
-  loginBtn.textContent = "Logging in\u2026";
+  loginBtn.textContent = "Signing in\u2026";
 
   try {
     await loginUser(email, password, remember);
@@ -975,7 +1013,7 @@ async function handleLogin() {
     loginError.textContent = friendlyAuthError(err);
   } finally {
     loginBtn.disabled = false;
-    loginBtn.textContent = "Login";
+    loginBtn.textContent = "Sign in";
   }
 }
 
@@ -1003,6 +1041,7 @@ logoutBtn.addEventListener("click", async () => {
     await window.tracker.storeSet("selectedTicket", null);
     await window.tracker.storeSet("linearTickets", null);
     await window.tracker.storeSet("todayNotes", null);
+    await window.tracker.storeSet("trackerWeek", null);
   } catch (err) {
     console.error("Failed to clear session state on logout:", err);
   }
@@ -1041,7 +1080,7 @@ startBtn.addEventListener("click", async () => {
     return;
   }
   startBtn.disabled = true;
-  startBtn.textContent = "Starting\u2026";
+  setStartText("Starting\u2026");
   void window.tracker.logEvent?.("start", "Start clicked");
 
   if (window.tracker.platform === "darwin") {
@@ -1267,6 +1306,7 @@ async function endCurrentSession(endTimeMs = null) {
     clearSessionState();
     await refreshTodayEndedSeconds();
     renderTodayTotalTime();
+    localChange();
     setInactiveUI();
   }
 
@@ -1318,7 +1358,7 @@ async function restoreSession() {
   // code then forgets, leaving it "active" forever. Every exit path below
   // sets the UI again (or resetStuckButtons does on error).
   startBtn.disabled = true;
-  startBtn.textContent = "Restoring…";
+  setStartText("Restoring…");
 
   const sessionId = await window.tracker.storeGet("sessionId");
   const startTime = await window.tracker.storeGet("sessionStartTime");
@@ -1536,11 +1576,7 @@ function startTimer() {
 }
 
 function renderTimer() {
-  const secs = Math.max(0, Math.floor(getElapsedMs() / 1000));
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  const s = secs % 60;
-  timerDisplay.textContent = `${pad(h)}h ${pad(m)}m ${pad(s)}s`;
+  timerDisplay.textContent = clock(getElapsedMs() / 1000);
   renderTodayTotalTime();
   void persistSessionState();
 }
@@ -1608,6 +1644,7 @@ async function refreshTodayEndedSeconds() {
       ended: session.status === "ended",
     }));
 
+    renderSession(); // "Day wrapped" once today's sessions are known
     console.log("Today's sessions summary", {
       date: dayStart.toLocaleDateString(),
       userId: summary.userId,
@@ -1655,10 +1692,11 @@ function renderTodayTotalTime() {
       Math.floor(activeCut / 1000) -
       Math.floor(removedTodayMs / 1000),
   );
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  todayTotalTime.textContent = `${pad(h)}h ${pad(m)}m ${pad(s)}s`;
+  // Footer: "2h 10m tracked · 12m manual"; the rings add the two.
+  todayActiveMin = Math.floor(totalSeconds / 60);
+  todayTotalTime.textContent = hm(todayActiveMin);
+  if (manualTimeValue) manualTimeValue.textContent = hm(todayManualMin());
+  renderTargets();
 
   // Show idle time: completed idle (from Firebase) + current session idle
   if (todayIdleTime) {
@@ -1697,8 +1735,7 @@ function enterIdleMode(observedIdleMs = 0) {
     sessionStartTime ?? now,
   );
   openSegmentAt("i", idleStartedAtMs);
-  statusText.textContent = "Session active (idle detected)";
-  statusText.className = "status-text active";
+  renderSession();
   renderTodayTotalTime();
   void persistSessionState();
 
@@ -1717,10 +1754,7 @@ function exitIdleMode() {
   else openSegmentAt("a", Date.now());
   syncSegments();
 
-  if (!isSessionPaused) {
-    statusText.textContent = "Session active";
-    statusText.className = "status-text active";
-  }
+  renderSession();
 
   renderTodayTotalTime();
   void persistSessionState();
@@ -1808,8 +1842,7 @@ function startIdlePoll() {
       // Check if user is idle (past the admin-set idle threshold)
       if (idleMs >= getIdleThresholdMs() && !isIdle && !isSessionPaused) {
         console.log("User is idle, tracking idle time without pausing session");
-        enterIdleMode(idleMs);
-        showToast("Session idle detected — time excluded from duration.");
+        enterIdleMode(idleMs); // counted for the portal; not shown here (admins only)
       } else if (
         isIdle &&
         // Back only once there has been input since idle began. A plain
@@ -2263,10 +2296,44 @@ async function captureAndUpload() {
 function showDashboard(user) {
   loginView.classList.remove("active");
   dashView.classList.add("active");
+  const name = user.displayName || (user.email || "").split("@")[0];
   welcomeMsg.textContent = user.email;
+  $("account-name").textContent = name;
+  $("account-btn").textContent = (name || "?").trim().charAt(0).toUpperCase();
+  $("account-btn").setAttribute("aria-label", `Account: ${name}. Settings and sign out`);
+  void window.tracker.getAppVersion?.().then((v) => ($("app-version").textContent = v ? `Version ${v}` : ""));
+  renderHeaderDate();
+  onlineChanged();
+  renderSession();
 }
 
+// "Wednesday 18 Nov"
+function renderHeaderDate() {
+  const d = new Date();
+  const day = d.toLocaleDateString("en-GB", { weekday: "long" });
+  const month = d.toLocaleDateString("en-GB", { month: "short" });
+  $("date-label").textContent = `${day} ${d.getDate()} ${month}`;
+}
+
+// The account button's menu (not in the design): who's signed in, the log,
+// Sign out.
+function setAccountMenu(open) {
+  $("account-menu").hidden = !open;
+  $("account-backdrop").hidden = !open;
+  $("account-btn").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("account-btn").addEventListener("click", () => setAccountMenu($("account-menu").hidden));
+$("account-backdrop").addEventListener("click", () => setAccountMenu(false));
+$("account-menu").addEventListener("click", (e) => {
+  if (e.target.closest("button")) setAccountMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("account-menu").hidden) setAccountMenu(false);
+});
+$("new-session-btn").addEventListener("click", () => startBtn.click());
+
 function showLogin() {
+  setAccountMenu(false);
   dashView.classList.remove("active");
   loginView.classList.add("active");
   passInput.value = "";
@@ -2289,57 +2356,232 @@ async function prefillRememberedEmail() {
   }
 }
 
+// ─── Session card (design: Tracking, On a break, Not started; Day wrapped
+// after End) ─────────────────────────────────────────────────────────────
+const PLAY = "M6 4l10 6-10 6z";
+const PAUSE = "M6 4h3v12H6zM11 4h3v12h-3z";
+let pausedAtMs = null;
+let todayActiveMin = 0;
+
+// "running" | "paused" | "notStarted" | "ended" (the targets' moods).
+function sessionState() {
+  if (currentSessionId) return isSessionPaused ? "paused" : "running";
+  return todaySessions.some((x) => x.ended) && lastEndedMs() ? "ended" : "notStarted";
+}
+function lastEndedMs() {
+  return todaySessions.filter((x) => x.ended).reduce((m, x) => Math.max(m, x.end || 0), 0);
+}
+const minOfDay = (ms) => {
+  const d = new Date(ms);
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+function renderSession() {
+  const state = sessionState();
+  const ended = state === "ended";
+  $("session-card").hidden = ended;
+  $("day-summary").hidden = !ended;
+  if (ended) {
+    $("ended-at").textContent = t12(minOfDay(lastEndedMs()));
+    renderTargets();
+    return;
+  }
+  const [text, color, dot] =
+    // Idle time is counted for the portal, not shown here (it matters to
+    // admins only).
+    state === "running"
+      ? ["Tracking", "#34d399", "tt-pulse"]
+      : state === "paused"
+        ? ["On a break", "#fbbf24", ""]
+        : ["Not started", "#a1a1aa", ""];
+  $("state-text").textContent = text;
+  $("status-text").style.color = color;
+  $("state-dot").style.background = color;
+  $("state-dot").className = dot;
+  let sub = "";
+  if (state === "running" && sessionStartedAtMs) sub = `Since ${t12(minOfDay(sessionStartedAtMs))}`;
+  else if (state === "paused") sub = pausedAtMs ? `Break · ${hm((Date.now() - pausedAtMs) / 60000)} so far` : "Break";
+  else if (state === "notStarted" && Number.isFinite(trackerWeek?.usualStartMin)) sub = `Usually starts ~${t12(trackerWeek.usualStartMin).replace(/ [AP]M$/, "")}`;
+  $("session-sub").textContent = sub;
+  timerDisplay.style.color = state === "running" ? "#f4f4f5" : state === "notStarted" ? "#52525b" : "#a1a1aa";
+  startBtn.hidden = state !== "notStarted";
+  stopBtn.hidden = state === "notStarted";
+  endBtn.hidden = state === "notStarted";
+  $("stop-btn-text").textContent = state === "paused" ? "Resume" : "Pause";
+  $("stop-btn-icon").setAttribute("d", state === "paused" ? PLAY : PAUSE);
+  renderTargets();
+}
+
 function setActiveUI() {
   renderTicketPicker();
   void syncSessionTask();
   // Started, resumed or restored: tell the portal straight away.
   sendHeartbeat();
-  statusText.textContent = "Session active";
-  statusText.className = "status-text active";
-  startBtn.style.display = "none";
-  stopBtn.style.display = "";
-  endBtn.style.display = "";
+  pausedAtMs = null;
   stopBtn.disabled = false;
-  stopBtn.classList.remove("btn-success");
-  stopBtn.classList.add("btn-danger");
-  stopBtn.innerHTML = "&#10074;&#10074; Pause Session";
   endBtn.disabled = false;
+  renderSession();
 }
 
 function setPausedUI() {
   renderTicketPicker();
-  statusText.textContent = "Session paused";
-  statusText.className = "status-text";
-  startBtn.style.display = "none";
-  stopBtn.style.display = "";
-  endBtn.style.display = "";
+  pausedAtMs = pausedAtMs || Date.now();
   stopBtn.disabled = false;
-  stopBtn.classList.remove("btn-danger");
-  stopBtn.classList.add("btn-success");
-  stopBtn.innerHTML = "&#9654; Resume Session";
   endBtn.disabled = false;
+  renderSession();
 }
 
 function setInactiveUI() {
-  timerDisplay.textContent = "00h 00m 00s";
+  timerDisplay.textContent = clock(0);
   renderTicketPicker();
-  statusText.textContent = "No active session";
-  statusText.className = "status-text";
-  startBtn.style.display = "";
+  pausedAtMs = null;
   resetStartButton();
-  stopBtn.style.display = "none";
-  endBtn.style.display = "none";
   stopBtn.disabled = true;
-  stopBtn.classList.remove("btn-success");
-  stopBtn.classList.add("btn-danger");
-  stopBtn.innerHTML = "&#10074;&#10074; Pause Session";
   endBtn.disabled = true;
+  renderSession();
 }
 
+// ─── Targets: Today and This week, the coaching line, Mon–Fri ─────────────
+// The week comes from the portal (/api/tracker/week); today's minutes are the
+// live numbers on this computer (active + manual).
+let trackerWeek = null;
+let weekLoadedAtMs = 0;
+// Today changed here (End, manual time, a screenshot deleted): the portal's
+// numbers are stale until the week is loaded again, which this asks for.
+let localChangeAtMs = 0;
+let weekTriedAtMs = 0;
+function localChange() {
+  localChangeAtMs = Date.now();
+  void loadTrackerWeek();
+}
+let weekTimer = null;
+
+function todayManualMin() {
+  return Math.round(manualWindows().reduce((sum, w) => sum + (w.end - w.start), 0) / 60000);
+}
+
+async function loadTrackerWeek() {
+  if (!currentUser || !window.tracker.getTrackerWeek) return;
+  const askedAt = Date.now();
+  weekTriedAtMs = askedAt;
+  try {
+    const token = await currentUser.getIdToken();
+    const res = await window.tracker.getTrackerWeek(token);
+    // Two loads can overlap (sign-in, then a change): the newer one wins.
+    if (res?.ok && res.week?.days?.length && askedAt >= weekLoadedAtMs) {
+      trackerWeek = res.week;
+      weekLoadedAtMs = askedAt;
+      void window.tracker.storeSet("trackerWeek", { uid: currentUser.uid, week: trackerWeek });
+    }
+  } catch (err) {
+    console.error("Failed to load the week:", err);
+  }
+  renderSession();
+}
+// The last week shown, so the rings appear straight away (and offline).
+async function restoreTrackerWeek(uid) {
+  try {
+    const saved = await window.tracker.storeGet("trackerWeek");
+    if (saved?.uid === uid && saved.week?.mon) trackerWeek = saved.week;
+  } catch (_) {}
+}
+// Every 10 minutes, and when the date changes (checked every 15 seconds,
+// which also keeps "Break · Xm so far" current).
+function startWeekRefresh() {
+  clearInterval(weekTimer);
+  weekTimer = setInterval(() => {
+    renderHeaderDate();
+    if (isSessionPaused) renderSession(); // "Break · 6m so far"
+    const today = getPkDateString();
+    const due = Date.now() - weekLoadedAtMs > 10 * 60 * 1000 || (trackerWeek && trackerWeek.today !== today);
+    // A failed load (offline) is tried again once a minute, not every tick.
+    if (due && Date.now() - weekTriedAtMs > 60 * 1000) void loadTrackerWeek();
+  }, 15 * 1000); // often enough for "Break · Xm so far"
+}
+function stopWeekRefresh() {
+  clearInterval(weekTimer);
+  weekTimer = null;
+  trackerWeek = null;
+}
+
+const ringHtml = (r) => `
+  <div role="img" aria-label="${r.aria}" style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 10px; border-radius: 14px; background: #141416; border: 1px solid ${r.cardBorder}">
+    <span style="font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #a1a1aa">${r.label}</span>
+    <span style="position: relative; width: 98px; height: 98px">
+      <svg viewBox="0 0 120 120" width="98" height="98" aria-hidden="true">
+        <circle cx="60" cy="60" r="48" fill="none" stroke="#27272a" stroke-width="11"/>
+        <circle cx="60" cy="60" r="48" fill="none" stroke="${r.color}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${r.dash}" transform="rotate(-90 60 60)"/>
+        ${r.hasExtra ? `<circle cx="60" cy="60" r="48" fill="none" stroke="#a7f3d0" stroke-width="11" stroke-linecap="round" stroke-dasharray="${r.extraDash}" transform="rotate(-90 60 60)"/>` : ""}
+        ${r.hasTick ? `<line x1="60" y1="4" x2="60" y2="20" stroke="#f4f4f5" stroke-width="2.5" stroke-linecap="round" transform="rotate(${r.tickDeg} 60 60)"/>` : ""}
+      </svg>
+      <span style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center"><span style="display: flex; align-items: baseline; gap: 1px; line-height: 1"><span style="font-size: 24px; font-weight: 700; letter-spacing: -0.02em">${r.pct}</span><span style="font-size: 13px; font-weight: 600; color: #a1a1aa">%</span></span></span>
+    </span>
+    <span style="display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center"><span style="font-size: 14px; font-weight: 600; color: #f4f4f5">${r.value} <span style="font-weight: 400; color: #a1a1aa">${r.of}</span></span>
+      <span style="display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: ${r.subColor}">${r.met ? '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>' : ""}${r.sub}</span></span>
+  </div>`;
+const dayHtml = (d) => `
+  <span role="listitem" title="${d.title}" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 5px; border-radius: 10px; background: ${d.bg}; border: 1px solid ${d.border}">
+    <span style="font-size: 11px; font-weight: 600; color: ${d.labelColor}">${d.label}</span>
+    <span aria-hidden="true" style="position: relative; width: 10px; height: 22px; border-radius: 5px; background: ${d.track}; overflow: hidden"><span style="position: absolute; left: 0; right: 0; bottom: 0; height: ${d.fill}; background: ${d.color}"></span><span style="position: absolute; left: 0; right: 0; top: 0; height: ${d.extra}; background: #a7f3d0"></span></span>
+    <span style="font-size: 11px; color: ${d.valueColor}; white-space: nowrap">${d.value}</span>
+  </span>`;
+
+let lastTargetsHtml = "";
+function renderTargets() {
+  const section = $("targets");
+  if (!section) return;
+  // While a session runs: the live numbers here. Otherwise the portal's own
+  // (the same rounding as Weekly Hours), once it has today's latest changes.
+  const portalToday = trackerWeek?.days?.find((x) => x.today);
+  const usePortal =
+    !currentSessionId && Number.isFinite(portalToday?.active) && Number.isFinite(portalToday?.manual) && weekLoadedAtMs >= localChangeAtMs;
+  const liveMin = usePortal ? portalToday.minutes : todayActiveMin + todayManualMin();
+  if (usePortal) {
+    todayTotalTime.textContent = hm(portalToday.active);
+    if (manualTimeValue) manualTimeValue.textContent = hm(portalToday.manual);
+  }
+  const days = trackerWeek ? daysFromWeek(trackerWeek, liveMin) : null;
+  // Day wrapped: today's total even without the week.
+  $("summary-today").textContent = hm(liveMin);
+  if (!days) {
+    section.hidden = true;
+    $("summary-line").textContent = "";
+    return;
+  }
+  const state = sessionState();
+  // Saturday or Sunday: the week has no "today"; the Today ring shows it.
+  const weekendMin = days.some((d) => d.today) || ![0, 6].includes(new Date().getDay()) ? null : liveMin;
+  const t = targets(days, { state, nowMin: minOfDay(Date.now()), weekendMin, noGoal: !trackerWeek.required });
+  section.hidden = false;
+  $("summary-line").textContent = t.endLine;
+  $("summary-line").style.color = t.todayRing.subColor;
+  const html = t.rings.map(ringHtml).join("") + "|" + t.week.map(dayHtml).join("");
+  if (html !== lastTargetsHtml) {
+    lastTargetsHtml = html;
+    $("rings").innerHTML = t.rings.map(ringHtml).join("");
+    $("week-strip").innerHTML = t.week.map(dayHtml).join("");
+  }
+  const coach = $("coach");
+  coach.hidden = !$("banner").hidden || !t.coach;
+  if (!t.coach) return;
+  coach.style.background = t.coach.bg;
+  coach.style.border = `1px solid ${t.coach.border}`;
+  coach.querySelector("svg").setAttribute("stroke", t.coach.color);
+  $("coach-icon").setAttribute("d", t.coach.icon);
+  $("coach-text").textContent = t.coach.text;
+}
+
+// The design's toast: a check, or an amber warning for a problem.
+const TOAST_BAD = /couldn't|could not|can't|cannot|failed|error|timed out|try again/i;
 function showToast(message) {
   const toast = document.createElement("div");
   toast.className = "toast";
-  toast.textContent = message;
+  toast.setAttribute("role", "status");
+  const bad = TOAST_BAD.test(message);
+  toast.innerHTML = bad
+    ? '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="#fbbf24" stroke-width="1.8" aria-hidden="true"><path d="M10 6v5M10 14h.01M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z"/></svg>'
+    : '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="#34d399" stroke-width="2" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>';
+  toast.appendChild(document.createTextNode(message));
   toastArea.appendChild(toast);
 
   requestAnimationFrame(() =>
@@ -2422,18 +2664,15 @@ function friendlyAuthError(err) {
 // Admins set these per person in the portal (Activity Tracker → Tracker
 // settings). They apply without a restart.
 
-const manualCard = document.getElementById("today-manual-card");
 const manualTimeValue = document.getElementById("today-manual-time");
-const manualSection = document.getElementById("manual-section");
 const manualList = document.getElementById("manual-list");
-const manualEmpty = document.getElementById("manual-empty");
 const manualAddBtn = document.getElementById("manual-add-btn");
 const manualDialog = document.getElementById("manual-dialog");
 const manualForm = document.getElementById("manual-form");
 const manualFrom = document.getElementById("manual-from");
 const manualTo = document.getElementById("manual-to");
+const manualFor = document.getElementById("manual-for");
 const manualNote = document.getElementById("manual-note");
-const manualPreview = document.getElementById("manual-preview");
 const manualCancel = document.getElementById("manual-cancel");
 const manualSave = document.getElementById("manual-save");
 
@@ -2452,6 +2691,7 @@ function getPkDateString(date = new Date()) {
 function startTrackerSettingsWatch(userId) {
   stopTrackerSettingsWatch();
   stopSettingsWatch = watchTrackerSettings(userId, applyTrackerSettings);
+  void loadManualEntries();
   ensureRemovedTimeWatch();
 }
 
@@ -2476,7 +2716,12 @@ function ensureRemovedTimeWatch() {
   if (removedWatchDate === today) return;
   stopRemovedTimeWatch();
   removedWatchDate = today;
+  // Its first answer is what the portal's numbers already include; only a
+  // later one (a screenshot deleted while open) is a change here.
+  let first = true;
   stopRemovedWatch = watchRemovedTimeForDay(currentUser.uid, today, (ms) => {
+    if (!first && ms !== removedTodayMs) localChange();
+    first = false;
     removedTodayMs = ms;
     renderTodayTotalTime();
   });
@@ -2513,8 +2758,10 @@ function applyTrackerSettings(next) {
   renderManualTime();
 }
 
+// Today's entries count in the totals even when an admin has turned manual
+// time off (it was added before); the setting only decides adding new ones.
 async function loadManualEntries() {
-  if (!currentUser || !trackerSettings.manualTimeAllowed) return;
+  if (!currentUser) return;
   manualDate = getPkDateString();
   try {
     manualEntries = await getManualTimeForDay(currentUser.uid, manualDate);
@@ -2526,65 +2773,48 @@ async function loadManualEntries() {
   renderManualTime();
 }
 
-function formatClock(date) {
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function formatMinutes(totalMinutes) {
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  return `${pad(h)}h ${pad(m)}m`;
-}
-
 function renderManualTime() {
   const show = Boolean(currentUser && trackerSettings.manualTimeAllowed);
-  if (manualCard) manualCard.hidden = !show;
-  if (manualSection) manualSection.hidden = !show;
-  if (!show || !manualList) return;
-
+  // Footer: the "Manual time" button, or "Manual time is off for you".
+  if (manualAddBtn) manualAddBtn.hidden = !show;
+  const off = document.getElementById("manual-off");
+  if (off) off.hidden = show || !currentUser;
   // A new day: yesterday's entries no longer belong here.
   if (manualDate && manualDate !== getPkDateString()) {
     manualEntries = [];
     void loadManualEntries();
-    return;
   }
+  if (manualTimeValue) manualTimeValue.textContent = hm(todayManualMin());
+  if (!show || !manualList) return;
 
-  const total = Math.round(
-    manualWindows().reduce((sum, w) => sum + (w.end - w.start), 0) / 60000,
-  );
-  if (manualTimeValue) manualTimeValue.textContent = formatMinutes(total);
-
+  // The sheet's "Added today" list.
+  document.getElementById("manual-entries").hidden = manualEntries.length === 0;
   manualList.replaceChildren(
     ...manualEntries.map((entry) => {
-      const item = document.createElement("li");
+      const item = document.createElement("span");
       item.className = "manual-item";
-
+      const range = `${t12(minOfDay(entry.start.getTime()))} – ${t12(minOfDay(entry.end.getTime()))}`;
       const when = document.createElement("span");
       when.className = "manual-item-when";
-      when.textContent = `${formatClock(entry.start)} – ${formatClock(entry.end)}`;
-
-      const dur = document.createElement("span");
-      dur.className = "manual-item-dur";
-      dur.textContent = formatMinutes(entry.minutes);
-
+      when.textContent = range;
       const note = document.createElement("span");
       note.className = "manual-item-note";
-      note.textContent = entry.note;
+      note.textContent = entry.note && entry.t ? entry.note : `Note · ${entry.note}`;
       note.title = entry.note;
-
+      const dur = document.createElement("span");
+      dur.className = "manual-item-dur";
+      dur.textContent = hm(entry.minutes);
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "manual-item-delete";
-      remove.setAttribute("aria-label", "Delete this entry");
+      remove.setAttribute("aria-label", `Remove ${range}`);
       remove.innerHTML =
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>';
+        '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>';
       remove.addEventListener("click", () => void removeManualEntry(entry));
-
-      item.append(when, dur, note, remove);
+      item.append(when, note, dur, remove);
       return item;
     }),
   );
-  if (manualEmpty) manualEmpty.hidden = manualEntries.length > 0;
 }
 
 // Today's date at the given "HH:MM" (local time).
@@ -2596,40 +2826,78 @@ function todayAt(hhmm) {
   return date;
 }
 
-// Returns an error message, or "" when the entry is fine.
-function validateManualEntry(start, end) {
-  if (!start || !end) return "Pick a start and end time.";
-  if (end <= start) return "End time must be after start time.";
-  if (end.getTime() > Date.now()) return "You can't add time that hasn't happened yet.";
-
-  const s = start.getTime();
-  const e = end.getTime();
-  const overlaps = (a, b) => s < b && e > a;
-
-  // Overlapping tracked time is fine: manual time replaces it.
-  if (manualEntries.some((x) => overlaps(x.start.getTime(), x.end.getTime()))) {
-    return "This overlaps manual time you already added.";
-  }
-  return "";
+// Tracked active time today inside [s, e): manual time replaces it, so
+// nothing counts twice.
+function trackedActiveMsIn(s, e) {
+  const segs = [...todaySessions.filter((x) => x.id !== currentSessionId).flatMap((x) => x.segments || []), ...(currentSessionId ? currentSegments() : [])];
+  return segs
+    .filter((g) => g.k === "a")
+    .reduce((sum, g) => sum + Math.max(0, Math.min(e, g.e) - Math.max(s, g.s)), 0);
 }
 
-function updateManualPreview() {
+// The "For" list: a note, then the open tickets (the design's order).
+function renderManualFor(defaultValue) {
+  const tickets = ticketList.tickets || [];
+  const options = [["note", "A note (no ticket)"], ...tickets.map((t) => [t.id, `${t.identifier} · ${t.title}`])];
+  manualFor.replaceChildren(
+    ...options.map(([value, text]) => {
+      const o = document.createElement("option");
+      o.value = value;
+      o.textContent = text;
+      return o;
+    }),
+  );
+  manualFor.value = options.some(([v]) => v === defaultValue) ? defaultValue : "note";
+}
+
+// What the sheet would add: { ok, error, len, overlap } (minutes).
+function manualCheck() {
   const start = todayAt(manualFrom.value);
   const end = todayAt(manualTo.value);
-  const error = validateManualEntry(start, end);
-  manualPreview.classList.toggle("error", Boolean(error));
-  manualPreview.textContent = error
-    ? error
-    : `Adds ${formatMinutes(Math.round((end - start) / 60000))} to today`;
-  manualSave.disabled = Boolean(error);
+  const nowMin = minOfDay(Date.now());
+  if (!start || !end) return { error: "Pick when you started and finished." };
+  const len = Math.round((end - start) / 60000);
+  if (len <= 0) return { error: '"To" has to be after "From".' };
+  if (end.getTime() > Date.now()) return { error: `Manual time can't go past now (${t12(nowMin)}).` };
+  const clash = manualEntries.find((x) => start < x.end && x.start < end);
+  if (clash) return { error: `Overlaps time you already added (${t12(minOfDay(clash.start.getTime()))} – ${t12(minOfDay(clash.end.getTime()))}).` };
+  if (manualFor.value === "note" && !manualNote.value.trim()) return { error: "Add a short note so your admin knows what it was." };
+  const overlap = Math.round(trackedActiveMsIn(start.getTime(), end.getTime()) / 60000);
+  return { ok: true, start, end, len, overlap };
+}
+
+const INFO_ICON = "M10 9v5M10 6h.01M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z";
+const WARN_ICON = "M10 6v5M10 14h.01M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z";
+function updateManualPreview(message) {
+  const c = manualCheck();
+  const preview = document.getElementById("manual-preview");
+  document.getElementById("manual-note-field").hidden = manualFor.value !== "note";
+  const text = message
+    ? message
+    : c.ok
+      ? c.overlap
+        ? `${hm(c.len)} of manual time. The tracker already has ${hm(c.overlap)} in that window, which this replaces, so today goes up by ${hm(c.len - c.overlap)}.`
+        : `Adds ${hm(c.len)} to today. Your admin sees it as manual time.`
+      : c.error;
+  const good = c.ok && !message;
+  preview.style.background = good ? "rgba(59,130,246,0.1)" : "rgba(245,158,11,0.08)";
+  preview.style.color = good ? "#bfdbfe" : "#fbbf24";
+  document.getElementById("manual-preview-icon").setAttribute("d", good ? INFO_ICON : WARN_ICON);
+  document.getElementById("manual-preview-text").textContent = text;
+  manualSave.setAttribute("aria-disabled", c.ok ? "false" : "true");
+  manualSave.style.background = c.ok ? "#3b82f6" : "#27272a";
+  manualSave.style.color = c.ok ? "#ffffff" : "#71717a";
+  manualSave.style.cursor = c.ok ? "pointer" : "not-allowed";
+  manualSave.textContent = c.ok ? `Add ${hm(c.len)}` : "Add time";
 }
 
 function openManualDialog() {
   if (!trackerSettings.manualTimeAllowed) return;
   manualForm.reset();
-  manualPreview.textContent = "";
-  manualPreview.classList.remove("error");
   manualSave.disabled = false;
+  renderManualFor(selectedTicket && !isNote(selectedTicket) ? selectedTicket.id : "note");
+  renderManualTime();
+  updateManualPreview();
   manualDialog.hidden = false;
   manualFrom.focus();
 }
@@ -2641,61 +2909,62 @@ function closeManualDialog() {
 async function submitManualEntry(event) {
   event.preventDefault();
   if (!currentUser || !trackerSettings.manualTimeAllowed) return;
-
-  const start = todayAt(manualFrom.value);
-  const end = todayAt(manualTo.value);
-  const note = manualNote.value.trim();
-  const error = validateManualEntry(start, end) || (note ? "" : "Add a short note.");
-  if (error) {
-    manualPreview.textContent = error;
-    manualPreview.classList.add("error");
+  const c = manualCheck();
+  if (!c.ok) {
+    updateManualPreview();
     return;
   }
+  // For a ticket: the ticket's name as the note, and the ticket saved with it.
+  const ticket = manualFor.value === "note" ? null : (ticketList.tickets || []).find((t) => t.id === manualFor.value);
+  const note = ticket ? `${ticket.identifier} · ${ticket.title}` : manualNote.value.trim();
+  const extra = ticket ? { t: ticket.id, task: taskSnapshot(ticket, Date.now()) } : {};
 
   manualSave.disabled = true;
   try {
-    const date = getPkDateString(start);
-    const id = await addManualTime(currentUser.uid, { date, start, end, note });
-    const added = { id, start, end, minutes: Math.round((end - start) / 60000), note };
-    manualEntries = [...manualEntries, added].sort((a, b) => a.start - b.start);
+    const date = getPkDateString(c.start);
+    const id = await addManualTime(currentUser.uid, { date, start: c.start, end: c.end, note, ...extra });
+    const added = { id, start: c.start, end: c.end, minutes: c.len, note, t: extra.t };
+    // By id: a reload that already brought it back can't list it twice.
+    manualEntries = [...manualEntries.filter((x) => x.id !== id), added].sort((a, b) => a.start - b.start);
+    localChange();
     sendTrackerEvent(manualTimeEvent("manual_time.created", added));
     closeManualDialog();
     renderManualTime();
     renderTodayTotalTime();
-    showToast("Manual time added.");
+    showToast(`Added ${hm(c.len - c.overlap)} to today`);
   } catch (err) {
     console.error("Failed to add manual time:", err);
-    manualPreview.textContent = "Couldn't save. Check your connection and try again.";
-    manualPreview.classList.add("error");
+    updateManualPreview("Couldn't save. Check your connection and try again.");
+  } finally {
     manualSave.disabled = false;
   }
 }
 
 async function removeManualEntry(entry) {
-  if (!window.confirm(`Delete ${formatClock(entry.start)} – ${formatClock(entry.end)}?`)) {
-    return;
-  }
+  const range = `${t12(minOfDay(entry.start.getTime()))} – ${t12(minOfDay(entry.end.getTime()))}`;
+  if (!window.confirm(`Remove ${range}?`)) return;
   try {
     await deleteManualTime(entry.id);
     manualEntries = manualEntries.filter((x) => x.id !== entry.id);
+    localChange();
     sendTrackerEvent(manualTimeEvent("manual_time.deleted", entry));
     renderManualTime();
     renderTodayTotalTime();
-    showToast("Manual time deleted.");
+    if (!manualDialog.hidden) updateManualPreview();
+    showToast("Manual time removed");
   } catch (err) {
     console.error("Failed to delete manual time:", err);
-    showToast("Couldn't delete. Try again.");
+    showToast("Couldn't remove it. Try again.");
   }
 }
 
 manualAddBtn?.addEventListener("click", openManualDialog);
 manualCancel?.addEventListener("click", closeManualDialog);
+document.getElementById("manual-close")?.addEventListener("click", closeManualDialog);
+document.getElementById("manual-backdrop")?.addEventListener("click", closeManualDialog);
 manualForm?.addEventListener("submit", submitManualEntry);
-manualFrom?.addEventListener("input", updateManualPreview);
-manualTo?.addEventListener("input", updateManualPreview);
-manualDialog?.addEventListener("click", (event) => {
-  if (event.target === manualDialog) closeManualDialog();
-});
+for (const el of [manualFrom, manualTo, manualNote]) el?.addEventListener("input", () => updateManualPreview());
+manualFor?.addEventListener("change", () => updateManualPreview());
 manualDialog?.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeManualDialog();
 });

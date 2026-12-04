@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld("tracker", {
   getIdleTime: () => ipcRenderer.invoke("get-idle-time"),
   // Open Linear tickets from the portal, signed in with the Firebase ID token.
   getLinearTickets: (idToken) => ipcRenderer.invoke("linear-tickets", idToken),
+  // This week's minutes and goals for the rings, from the portal.
+  getTrackerWeek: (idToken) => ipcRenderer.invoke("tracker-week", idToken),
   getAppVersion: () => ipcRenderer.invoke("app-version"),
   sendTrackerEvent: (idToken, event) => ipcRenderer.invoke("tracker-event", idToken, event),
   storeGet: (key) => ipcRenderer.invoke("store-get", key),
